@@ -27,7 +27,7 @@
   .budget-actions strong{width:100%;font-size:15px}
   .budget-actions select{flex:1;min-height:38px}
   .table-wrap{margin:0 -14px;padding:0 14px}
-  table{min-width:610px}
+  table{min-width:680px}
   th,td{padding:13px 8px}
   .settings-nav{margin:0 -4px;padding-bottom:4px;scrollbar-width:none}
   .settings-nav::-webkit-scrollbar{display:none}

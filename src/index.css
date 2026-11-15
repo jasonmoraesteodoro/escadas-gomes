@@ -22,3 +22,45 @@
 .sort-btn .sort-idle{opacity:.25}
 th.sort-active .sort-btn{color:var(--red)}
 @media(max-width:900px){.filter-bar{flex-direction:column}.filter-controls{width:100%}.filter-select{flex:1;min-width:0}.budget-table-grid{display:block;overflow-x:auto;white-space:nowrap}}
+@media(max-width:680px){.filter-controls{gap:6px}.filter-select{font-size:12px;padding:8px 6px;min-width:0}.birthday-banner{flex-direction:column;gap:10px;padding:14px}.birthday-banner-icon{width:34px;height:34px}.birthday-list{gap:6px}.birthday-chip{font-size:11px;padding:4px 10px}.dropdown-panel{position:fixed;top:60px;right:8px;left:8px;min-width:0;max-width:none}.user-menu{left:auto;right:8px;width:calc(100vw - 16px);max-width:300px}.user-info{display:none}.notif-badge{min-width:14px;height:14px;font-size:8px}}
+.whatsapp-btn{color:#25d366!important}
+.whatsapp-btn:hover{background:#e7faf0!important;color:#1da851!important}
+.person-cell small{display:block;font-size:11px;color:var(--muted);margin-top:1px}
+.sex-tag{display:inline-block;font-size:10px;font-weight:700;color:var(--red);background:var(--red-soft);padding:1px 6px;border-radius:4px;margin-top:2px;line-height:1.4}
+.birthday-banner{display:flex;gap:14px;align-items:flex-start;background:linear-gradient(135deg,#fff4e6,#fff9f0);border:1px solid #ffd9a0;border-radius:12px;padding:16px 18px;margin-bottom:16px}
+.birthday-banner-icon{width:40px;height:40px;border-radius:10px;background:#ff9f43;color:#fff;display:grid;place-items:center;flex:none}
+.birthday-banner-content strong{font-size:13px;color:#8a5a00;display:block;margin-bottom:8px}
+.birthday-list{display:flex;flex-wrap:wrap;gap:8px}
+.birthday-chip{display:inline-flex;align-items:center;gap:6px;background:#fff;border:1px solid #ffe0b3;border-radius:20px;padding:5px 12px;font-size:12px;color:#7a4e00}
+.birthday-chip small{color:#a07020;font-weight:600}
+.birthday-wa{color:#25d366;display:inline-flex}
+.birthday-wa:hover{color:#1da851}
+.topbar-dropdown-wrap{position:relative}
+.dropdown-panel{position:absolute;top:calc(100% + 8px);right:0;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 40px rgba(38,26,24,.12);z-index:20;min-width:280px;overflow:hidden}
+.dropdown-header{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line)}
+.dropdown-header strong{font-size:13px}
+.dropdown-close{background:none;border:0;cursor:pointer;color:var(--muted);padding:2px;display:flex}
+.dropdown-close:hover{color:var(--ink)}
+.dropdown-empty{padding:20px 16px;text-align:center;color:var(--muted);font-size:13px}
+.dropdown-user-info{display:flex;align-items:center;gap:10px;padding:16px;border-bottom:1px solid var(--line)}
+.dropdown-user-info .avatar.large{width:40px;height:40px;font-size:16px}
+.dropdown-user-info strong{display:block;font-size:14px}
+.dropdown-user-info small{font-size:11px;color:var(--muted)}
+.dropdown-item{display:flex;align-items:center;gap:10px;width:100%;padding:12px 16px;background:none;border:0;cursor:pointer;font-size:13px;font-weight:600;color:var(--ink);text-align:left}
+.dropdown-item:hover{background:#f8f8f7}
+.dropdown-item.danger{color:#c4383d}
+.dropdown-item.danger:hover{background:#fdf2f2}
+.notif-badge{position:absolute;top:-2px;right:-2px;background:var(--red);color:#fff;font-size:9px;font-weight:700;min-width:16px;height:16px;border-radius:8px;display:grid;place-items:center;padding:0 4px}
+.notif-list{max-height:340px;overflow-y:auto}
+.notif-item{display:flex;gap:10px;padding:12px 16px;border-bottom:1px solid #f5f4f3}
+.notif-item:last-child{border-bottom:0}
+.notif-icon{position:relative;width:32px;height:32px;border-radius:8px;display:grid;place-items:center;flex:none;background:#f0eeec;color:var(--muted)}
+.notif-item.positive .notif-icon{background:#e7faf0;color:#1da851}
+.notif-item.negative .notif-icon{background:#fdf2f2;color:#c4383d}
+.notif-item.neutral .notif-icon{background:#f0eeec;color:#898381}
+.notif-item.highlight .notif-icon{background:#fff4e6;color:#ff9f43}
+.notif-dot{position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--red)}
+.notif-item.positive .notif-dot{background:#1da851}
+.notif-item.highlight .notif-dot{background:#ff9f43}
+.notif-item strong{font-size:12px;display:block;line-height:1.3}
+.notif-item small{font-size:11px;color:var(--muted);line-height:1.4}

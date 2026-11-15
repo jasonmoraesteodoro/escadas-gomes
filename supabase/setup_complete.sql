@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS public.clients (
   name text NOT NULL,
   rg text NOT NULL DEFAULT '',
   cpf_cnpj text NOT NULL DEFAULT '',
+  sex text NOT NULL DEFAULT '' CHECK (sex IN ('', 'masculino', 'feminino', 'outro')),
+  phone text NOT NULL DEFAULT '',
   birth_date date,
   street text NOT NULL DEFAULT '',
   number text NOT NULL DEFAULT '',
