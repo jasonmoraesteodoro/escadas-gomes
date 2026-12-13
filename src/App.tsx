@@ -468,9 +468,67 @@ function SectionHeading({ title, text }: { title: string; text: string }) { retu
 function ClientModal({ editing, onClose, onSaved, demoMode, demoSave, demoUpdate }: { editing: Client | null; onClose: () => void; onSaved: () => void; demoMode: boolean; demoSave: (data: Record<string, string>) => Promise<void>; demoUpdate: (id: string, data: Record<string, string>) => Promise<void> }) {
   const [form, setForm] = useState({ person_type: editing?.person_type ?? 'fisica', name: editing?.name ?? '', rg: editing?.rg ?? '', cpf_cnpj: editing?.cpf_cnpj ?? '', sex: (editing?.sex ?? '') as Sex, phone: editing?.phone ?? '', birth_date: editing?.birth_date ?? '', street: editing?.street ?? '', number: editing?.number ?? '', neighborhood: editing?.neighborhood ?? '', city: editing?.city ?? '', state: editing?.state ?? '', postal_code: editing?.postal_code ?? '' });
   const [saving, setSaving] = useState(false);
-  const change = (key: string, value: string) => setForm({ ...form, [key]: value });
+  const [notice, setNotice] = useState('');
+  const [loading, setLoading] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  const numberInput = useRef<HTMLInputElement>(null);
+  useEffect(() => () => request.current?.abort(), []);
+
+  function change(key: string, value: string) {
+    if (loading && ['street', 'neighborhood', 'city', 'state'].includes(key)) {
+      request.current?.abort();
+      setLoading(false);
+      setNotice('Continue preenchendo o endereço manualmente.');
+    }
+    setForm(current => ({ ...current, [key]: value }));
+  }
+
+  async function lookup(input: HTMLInputElement) {
+    request.current?.abort();
+    const digits = input.value.replace(/\D/g, '').slice(0, 8);
+    change('postal_code', digits.replace(/^(\d{5})(\d+)/, '$1-$2'));
+    setNotice('');
+    setLoading(digits.length === 8);
+    if (digits.length !== 8) return;
+
+    const controller = new AbortController();
+    request.current = controller;
+    setNotice('Buscando endereço…');
+    const timer = window.setTimeout(() => {
+      if (!controller.signal.aborted) {
+        controller.abort();
+        setLoading(false);
+        setNotice('Consulta demorou demais. Preencha o endereço manualmente.');
+      }
+    }, 7000);
+    try {
+      const response = await fetch(`https://viacep.com.br/ws/${digits}/json/`, {
+        signal: controller.signal, referrerPolicy: 'no-referrer',
+      });
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (controller.signal.aborted) return;
+      if (data.erro) {
+        setNotice('CEP não encontrado. Confira o CEP ou preencha o endereço manualmente.');
+        return;
+      }
+      if (!data.localidade || !data.uf) throw new Error();
+      setForm(current => ({ ...current, street: data.logradouro || '',
+        neighborhood: data.bairro || '', city: data.localidade, state: data.uf }));
+      setNotice(data.logradouro && data.bairro ? 'Confira o endereço encontrado.' : 'Complete os campos que ficaram em branco.');
+      if (data.logradouro && document.activeElement === input) numberInput.current?.focus();
+    } catch {
+      if (!controller.signal.aborted) setNotice('Consulta indisponível. Confira o endereço e preencha manualmente.');
+    } finally {
+      window.clearTimeout(timer);
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }
+
   async function submit(event: FormEvent) {
-    event.preventDefault(); setSaving(true);
+    event.preventDefault();
+    if (loading) return;
+    setSaving(true);
     if (demoMode) {
       if (editing) await demoUpdate(editing.id, form);
       else await demoSave(form);
@@ -485,7 +543,35 @@ function ClientModal({ editing, onClose, onSaved, demoMode, demoSave, demoUpdate
       setSaving(false); if (!error) onSaved();
     }
   }
-  return <ModalShell title={editing ? 'Editar cliente' : 'Cadastrar novo cliente'} subtitle="Preencha os dados que você tiver. Os demais podem ficar para depois." onClose={onClose}><form onSubmit={submit}><div className="person-toggle"><button type="button" className={form.person_type === 'fisica' ? 'active' : ''} onClick={() => change('person_type', 'fisica')}>Pessoa física</button><button type="button" className={form.person_type === 'juridica' ? 'active' : ''} onClick={() => change('person_type', 'juridica')}>Pessoa jurídica</button></div><div className="form-grid"><label className="wide">Nome completo / Razão social<input value={form.name} onChange={(event) => change('name', event.target.value)} placeholder="Digite o nome do cliente" required /></label>{form.person_type === 'fisica' ? <><label>RG<input value={form.rg} onChange={(event) => change('rg', event.target.value)} placeholder="RG do cliente" /></label><label>CPF<input value={form.cpf_cnpj} onChange={(event) => change('cpf_cnpj', maskCPF(event.target.value))} placeholder="000.000.000-00" inputMode="numeric" /></label><label>Sexo<select value={form.sex} onChange={(event) => change('sex', event.target.value)}><option value="">Não informar</option><option value="masculino">Masculino</option><option value="feminino">Feminino</option><option value="outro">Outro</option></select></label></> : <><label>CNPJ<input value={form.cpf_cnpj} onChange={(event) => change('cpf_cnpj', event.target.value)} placeholder="CNPJ da empresa" /></label><label>Data de nascimento<input type="date" value={form.birth_date} onChange={(event) => change('birth_date', event.target.value)} /></label></>}<label className="wide">Telefone / WhatsApp<input value={form.phone} onChange={(event) => change('phone', maskPhone(event.target.value))} placeholder="(00) 00000-0000" inputMode="numeric" /></label>{form.person_type === 'fisica' && <label>Data de nascimento<input type="date" value={form.birth_date} onChange={(event) => change('birth_date', event.target.value)} /></label>}<label className="wide">Rua<input value={form.street} onChange={(event) => change('street', event.target.value)} placeholder="Rua, avenida ou rodovia" /></label><label>Número<input value={form.number} onChange={(event) => change('number', event.target.value)} /></label><label>Bairro<input value={form.neighborhood} onChange={(event) => change('neighborhood', event.target.value)} /></label><label>Cidade<input value={form.city} onChange={(event) => change('city', event.target.value)} /></label><label>Estado<input value={form.state} onChange={(event) => change('state', event.target.value)} placeholder="UF" /></label><label>CEP<input value={form.postal_code} onChange={(event) => change('postal_code', event.target.value)} /></label></div><ModalActions onClose={onClose} saving={saving} editing={!!editing} /></form></ModalShell>;
+  return <ModalShell title={editing ? 'Editar cliente' : 'Cadastrar novo cliente'} subtitle="Preencha os dados que você tiver. Os demais podem ficar para depois." onClose={onClose}>
+    <form onSubmit={submit}>
+      <div className="person-toggle">
+        <button type="button" className={form.person_type === 'fisica' ? 'active' : ''} onClick={() => change('person_type', 'fisica')}>Pessoa física</button>
+        <button type="button" className={form.person_type === 'juridica' ? 'active' : ''} onClick={() => change('person_type', 'juridica')}>Pessoa jurídica</button>
+      </div>      <div className="form-grid client-fields">
+        <label className="wide">{form.person_type === 'fisica' ? 'Nome completo' : 'Razão social'}<input value={form.name} onChange={(event) => change('name', event.target.value)} placeholder="Digite o nome do cliente" required /></label>
+        {form.person_type === 'fisica' ? <>
+          <label>CPF<input value={form.cpf_cnpj} onChange={(event) => change('cpf_cnpj', maskCPF(event.target.value))} placeholder="000.000.000-00" inputMode="numeric" /></label>
+          <label>RG<input value={form.rg} onChange={(event) => change('rg', event.target.value)} placeholder="RG do cliente" /></label>
+          <label>Sexo<select value={form.sex} onChange={(event) => change('sex', event.target.value)}><option value="">Não informar</option><option value="masculino">Masculino</option><option value="feminino">Feminino</option><option value="outro">Outro</option></select></label>
+          <label>Data de nascimento<input type="date" value={form.birth_date} onChange={(event) => change('birth_date', event.target.value)} /></label>
+        </> : <label>CNPJ<input value={form.cpf_cnpj} onChange={(event) => change('cpf_cnpj', event.target.value)} placeholder="CNPJ da empresa" /></label>}
+        <label className={form.person_type === 'fisica' ? 'wide' : ''}>Telefone / WhatsApp<input value={form.phone} onChange={(event) => change('phone', maskPhone(event.target.value))} placeholder="(00) 00000-0000" inputMode="numeric" /></label>
+        <h3 className="wide">Endereço</h3>
+        <label>CEP
+          <input inputMode="numeric" autoComplete="postal-code" placeholder="00000-000"
+            value={form.postal_code} onChange={event => void lookup(event.currentTarget)} />
+        </label>
+        <label>Número<input ref={numberInput} value={form.number} onChange={(event) => change('number', event.target.value)} /></label>
+        <small className="wide" role="status">{notice}</small>
+        <label>Rua<input value={form.street} onChange={(event) => change('street', event.target.value)} placeholder="Rua, avenida ou rodovia" /></label>
+        <label>Bairro<input value={form.neighborhood} onChange={(event) => change('neighborhood', event.target.value)} /></label>
+        <label>Cidade<input value={form.city} onChange={(event) => change('city', event.target.value)} /></label>
+        <label>Estado<input value={form.state} onChange={(event) => change('state', event.target.value)} placeholder="UF" /></label>
+      </div>
+      <ModalActions onClose={onClose} saving={saving} disabled={loading} editing={!!editing} />
+    </form>
+  </ModalShell>;
 }
 
 function BudgetDetailModal({ budget, clients, materials, onClose, onPrint }: { budget: Budget; clients: Client[]; materials: CatalogItem[]; onClose: () => void; onPrint: (b: Budget) => void }) {
@@ -570,7 +656,7 @@ function TransactionModal({ editing, onClose, onSaved, demoMode, demoSave, demoU
 }
 
 function ModalShell({ title, subtitle, onClose, children }: { title: string; subtitle: string; onClose: () => void; children: React.ReactNode }) { return <div className="modal-backdrop"><div className="modal-card"><div className="modal-header"><div><h2>{title}</h2><p>{subtitle}</p></div><button className="icon-button" onClick={onClose}><X size={19} /></button></div>{children}</div></div>; }
-function ModalActions({ onClose, saving, editing }: { onClose: () => void; saving: boolean; editing?: boolean }) { return <div className="modal-actions"><button type="button" className="outline-button" onClick={onClose}>Cancelar</button><button className="primary-button" disabled={saving}>{saving ? 'Salvando...' : editing ? 'Salvar alterações' : 'Salvar cadastro'} <Check size={16} /></button></div>; }
+function ModalActions({ onClose, saving, editing, disabled }: { disabled?: boolean; onClose: () => void; saving: boolean; editing?: boolean }) { return <div className="modal-actions"><button type="button" className="outline-button" onClick={onClose}>Cancelar</button><button className="primary-button" disabled={saving || disabled}>{saving ? 'Salvando...' : editing ? 'Salvar alterações' : 'Salvar cadastro'} <Check size={16} /></button></div>; }
 function EmptyState({ icon, title, text }: { icon: React.ReactNode; title: string; text: string }) { return <div className="empty-state"><span>{icon}</span><strong>{title}</strong><p>{text}</p></div>; }
 
 export default App;

@@ -64,3 +64,9 @@ th.sort-active .sort-btn{color:var(--red)}
 .notif-item.highlight .notif-dot{background:#ff9f43}
 .notif-item strong{font-size:12px;display:block;line-height:1.3}
 .notif-item small{font-size:11px;color:var(--muted);line-height:1.4}
+
+.client-fields label { min-width: 0; }
+.client-fields :is(input, select) { width: 100%; min-width: 0; height: 46px; box-sizing: border-box; }
+.client-fields h3 { margin: 4px 0 0; padding-top: 18px; border-top: 1px solid #e6dfdb; font-size: 16px; }
+.client-fields small { margin-top: -6px; color: #625754; }
+.client-fields small:empty { display: none; }
