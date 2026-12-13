@@ -13,7 +13,7 @@ type CatalogKind = 'stair_types' | 'stair_sizes' | 'materials' | 'financial_cate
 type Sex = 'masculino' | 'feminino' | 'outro' | '';
 type Client = { id: string; name: string; person_type: 'fisica' | 'juridica'; cpf_cnpj: string; city: string; phone?: string; sex?: Sex; rg?: string; birth_date?: string | null; street?: string; number?: string; neighborhood?: string; state?: string; postal_code?: string };
 type CatalogItem = { id: string; name?: string; label?: string; meters?: number; unit?: string; kind?: string; description?: string };
-type Budget = { id: string; quote_number: number; total: number; status: string; created_at: string; clients: { name: string }[] | null; stair_types: { name: string }[] | null; stair_sizes: { label: string }[] | null; client_id?: string; stair_type_id?: string | null; stair_size_id?: string | null; budget_items?: BudgetLine[] };
+type Budget = Partial<Terms> & { id: string; quote_number: number; total: number; status: string; created_at: string; clients: { name: string }[] | null; stair_types: { name: string }[] | null; stair_sizes: { label: string }[] | null; client_id?: string; stair_type_id?: string | null; stair_size_id?: string | null; budget_items?: BudgetLine[] };
 type BudgetLine = { default_quantity?: number; material_unit?: string; material_description?: string; material_id: string; material_name: string; quantity: number; unit_price: number };
 type FinancialTransaction = { id: string; description: string; kind: 'receita' | 'despesa'; amount: number; occurred_on: string };
 
@@ -51,6 +51,25 @@ function App() {
   const [demoMode, setDemoMode] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const kits = useKits(demoMode,session?.user.id);
+  const [days,setDays]=useState(15);
+  useEffect(()=>{
+    if(!session || demoMode) return;
+    let active=true;
+    void supabase.from('quote_preferences').select('validity_days').maybeSingle().then(({data,error})=>{
+      if(!active)return;
+      setDays(data?.validity_days??15);
+      if(error) showNotice('Não foi possível consultar a validade padrão. Confira o prazo.');
+    });
+    return ()=>{active=false;};
+  },[session,demoMode]);
+  async function saveDays(value:number) {
+    if(!demoMode){
+      if(!session) return false;
+      const {error}=await supabase.from('quote_preferences').upsert({user_id:session.user.id,validity_days:value});
+      if(error) return false;
+    }
+    setDays(value);return true;
+  }
   const [view, setView] = useState<View>('dashboard');
   const [modal, setModal] = useState<Modal>(null);
   const [catalogKind, setCatalogKind] = useState<CatalogKind>('stair_types');
@@ -89,7 +108,7 @@ function App() {
     setLoading(true);
     const [clientResult, budgetResult, typeResult, sizeResult, materialResult, transactionResult, categoryResult] = await Promise.all([
       supabase.from('clients').select('id,name,person_type,cpf_cnpj,city,rg,sex,phone,street,number,neighborhood,state,postal_code,birth_date').order('name'),
-      supabase.from('budgets').select('id,quote_number,total,status,created_at,client_id,stair_type_id,stair_size_id,clients(name),stair_types(name),stair_sizes(label),budget_items(material_id,material_name,quantity,unit_price,default_quantity,material_unit,material_description)').order('created_at', { ascending: false }),
+      supabase.from('budgets').select('id,quote_number,total,status,created_at,validity_days,same_address,job_address,client_id,stair_type_id,stair_size_id,clients(name),stair_types(name),stair_sizes(label),budget_items(material_id,material_name,quantity,unit_price,default_quantity,material_unit,material_description)').order('created_at', { ascending: false }),
       supabase.from('stair_types').select('id,name').order('name'),
       supabase.from('stair_sizes').select('id,label,meters').order('meters'),
       supabase.from('materials').select('id,name,unit,description').order('name'),
@@ -176,20 +195,20 @@ function App() {
   };
   const demoDeleteTransaction = (id: string) => { setTransactions((prev) => prev.filter((t) => t.id !== id)); return Promise.resolve(); };
 
-  const demoSaveBudget = (data: { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => {
+  const demoSaveBudget = (data: Terms & { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => {
     const number = (budgets.reduce((max, b) => Math.max(max, b.quote_number), 0)) + 1;
     const client = clients.find((c) => c.id === data.client_id);
     const type = stairTypes.find((t) => t.id === data.stair_type_id);
     const size = sizes.find((s) => s.id === data.stair_size_id);
-    const newBudget: Budget = { id: uid(), quote_number: number, total: data.total, status: 'pendente', created_at: new Date().toISOString(), clients: client ? [{ name: client.name }] : null, stair_types: type ? [{ name: type.name ?? '' }] : null, stair_sizes: size ? [{ label: size.label ?? '' }] : null, budget_items: data.lines, client_id: data.client_id, stair_type_id: data.stair_type_id, stair_size_id: data.stair_size_id };
+    const newBudget: Budget = { id: uid(), quote_number: number, total: data.total, status: 'pendente', created_at: new Date().toISOString(), clients: client ? [{ name: client.name }] : null, stair_types: type ? [{ name: type.name ?? '' }] : null, stair_sizes: size ? [{ label: size.label ?? '' }] : null, validity_days:data.validity_days, same_address:data.same_address, job_address:data.job_address, budget_items: data.lines, client_id: data.client_id, stair_type_id: data.stair_type_id, stair_size_id: data.stair_size_id };
     setBudgets((prev) => [newBudget, ...prev]);
     return Promise.resolve();
   };
-  const demoUpdateBudget = (id: string, data: { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => {
+  const demoUpdateBudget = (id: string, data: Terms & { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => {
     const client = clients.find((c) => c.id === data.client_id);
     const type = stairTypes.find((t) => t.id === data.stair_type_id);
     const size = sizes.find((s) => s.id === data.stair_size_id);
-    setBudgets((prev) => prev.map((b) => b.id === id ? { ...b, client_id: data.client_id, stair_type_id: data.stair_type_id, stair_size_id: data.stair_size_id, total: data.total, clients: client ? [{ name: client.name }] : null, stair_types: type ? [{ name: type.name ?? '' }] : null, stair_sizes: size ? [{ label: size.label ?? '' }] : null, budget_items: data.lines } : b));
+    setBudgets((prev) => prev.map((b) => b.id === id ? { ...b, client_id: data.client_id, stair_type_id: data.stair_type_id, stair_size_id: data.stair_size_id, total: data.total, clients: client ? [{ name: client.name }] : null, stair_types: type ? [{ name: type.name ?? '' }] : null, stair_sizes: size ? [{ label: size.label ?? '' }] : null, validity_days:data.validity_days, same_address:data.same_address, job_address:data.job_address, budget_items: data.lines } : b));
     return Promise.resolve();
   };
   const demoDeleteBudget = (id: string) => { setBudgets((prev) => prev.filter((b) => b.id !== id)); return Promise.resolve(); };
@@ -254,13 +273,13 @@ function App() {
           {view === 'clients' && <ClientsPage budgets={budgets} clients={clients} search={search} setSearch={setSearch} onNew={() => { setEditingClient(null); setModal('client'); }} onEdit={openEditClient} onDelete={deleteClient} />}
           {view === 'budgets' && <BudgetsPage budgets={filteredBudgets} search={search} setSearch={setSearch} onNew={() => { setEditingBudget(null); setModal('budget'); }} onEdit={openEditBudget} onView={(budget) => { setViewingBudget(budget); setModal('budgetDetail'); }} onDelete={deleteBudget} onRefresh={loadData} showNotice={showNotice} demoMode={demoMode} demoUpdateBudgetStatus={demoUpdateBudgetStatus} clients={clients} materials={materials} stairTypes={stairTypes} sizes={sizes} />}
           {view === 'finance' && <FinancePage transactions={transactions} onNew={() => { setEditingTransaction(null); setModal('transaction'); }} onEdit={openEditTransaction} onDelete={deleteTransaction} demoMode={demoMode} />}
-          {view === 'settings' && <SettingsPage kits={kits} onOpenCatalog={openCatalog} onEditCatalogItem={openEditCatalogItem} onDeleteCatalogItem={deleteCatalogItem} showNotice={showNotice} demoMode={demoMode} stairTypes={stairTypes} sizes={sizes} materials={materials} financialCategories={financialCategories} />}
+          {view === 'settings' && <SettingsPage days={days} saveDays={saveDays} kits={kits} onOpenCatalog={openCatalog} onEditCatalogItem={openEditCatalogItem} onDeleteCatalogItem={deleteCatalogItem} showNotice={showNotice} demoMode={demoMode} stairTypes={stairTypes} sizes={sizes} materials={materials} financialCategories={financialCategories} />}
         </div>
       </main>
       <MobileNav view={view} onChange={setView} />
       {modal === 'client' && <ClientModal editing={editingClient} onClose={closeModal} onSaved={() => { closeModal(); if (!demoMode) void loadData(); showNotice(editingClient ? 'Cliente atualizado com sucesso.' : 'Cliente cadastrado com sucesso.'); }} demoMode={demoMode} demoSave={demoSaveClient} demoUpdate={demoUpdateClient} />}
-      {modal === 'budget' && <BudgetModal kits={kits} editing={editingBudget} clients={clients} stairTypes={stairTypes} sizes={sizes} materials={materials} onClose={closeModal} onSaved={() => { closeModal(); if (!demoMode) void loadData(); showNotice(editingBudget ? 'Orçamento atualizado com sucesso.' : 'Orçamento salvo com sucesso.'); }} demoMode={demoMode} demoSave={demoSaveBudget} demoUpdate={demoUpdateBudget} />}
-      {modal === 'budgetDetail' && viewingBudget && <BudgetDetailModal budget={viewingBudget} clients={clients} materials={materials} onClose={closeModal} onPrint={(b) => printBudgetPDF(b, clients, materials)} />}
+      {modal === 'budget' && <BudgetModal days={days} budgets={budgets} kits={kits} editing={editingBudget} clients={clients} stairTypes={stairTypes} sizes={sizes} materials={materials} onClose={closeModal} onSaved={() => { closeModal(); if (!demoMode) void loadData(); showNotice(editingBudget ? 'Orçamento atualizado com sucesso.' : 'Orçamento salvo com sucesso.'); }} demoMode={demoMode} demoSave={demoSaveBudget} demoUpdate={demoUpdateBudget} />}
+      {modal === 'budgetDetail' && viewingBudget && <BudgetDetailModal budgets={budgets} budget={viewingBudget} clients={clients} materials={materials} onClose={closeModal} onPrint={(b) => printBudgetPDF(b, clients, materials)} />}
       {modal === 'transaction' && <TransactionModal editing={editingTransaction} onClose={closeModal} onSaved={() => { closeModal(); if (!demoMode) void loadData(); showNotice(editingTransaction ? 'Movimentação atualizada com sucesso.' : 'Movimentação cadastrada com sucesso.'); }} demoMode={demoMode} demoSave={demoSaveTransaction} demoUpdate={demoUpdateTransaction} categories={financialCategories} />}
       {modal === 'catalog' && <CatalogModal kind={catalogKind} editing={editingCatalogItem} onClose={closeModal} onSaved={() => { closeModal(); if (!demoMode) void loadData(); showNotice(editingCatalogItem ? 'Cadastro atualizado com sucesso.' : 'Cadastro salvo com sucesso.'); }} demoMode={demoMode} demoSave={demoSaveCatalogItem} demoUpdate={demoUpdateCatalogItem} />}
       {notice && <div className="toast"><Check size={17} /> {notice}</div>}
@@ -391,6 +410,8 @@ function ClientsPage({ budgets, clients, search, setSearch, onNew, onEdit, onDel
 function FilterBar({ search, setSearch, placeholder, children }: { search: string; setSearch: (value: string) => void; placeholder: string; children?: React.ReactNode }) { return <div className="toolbar filter-bar"><div className="search-box"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={placeholder} /></div><div className="filter-controls">{children}</div></div>; }
 function BudgetRows({ budgets }: { budgets: Budget[] }) { return <div className="budget-list">{budgets.map((budget) => <div className="budget-row" key={budget.id}><div className="quote-number">#{quoteCode(budget.quote_number)}</div><div className="budget-client"><strong>{clientName(budget)}</strong><small>{stairName(budget)} · {sizeLabel(budget)}</small></div><strong className="budget-total">{money(Number(budget.total))}</strong><Status status={budget.status} /></div>)}</div>; }
 function BudgetsPage({ budgets, search, setSearch, onNew, onEdit, onView, onDelete, onRefresh, showNotice, demoMode, demoUpdateBudgetStatus, clients, materials, stairTypes, sizes }: { budgets: Budget[]; search: string; setSearch: (value: string) => void; onNew: () => void; onEdit: (budget: Budget) => void; onView: (budget: Budget) => void; onDelete: (id: string) => void; onRefresh: () => Promise<void>; showNotice: (text: string) => void; demoMode: boolean; demoUpdateBudgetStatus: (id: string, status: string) => Promise<void>; clients: Client[]; materials: CatalogItem[]; stairTypes: CatalogItem[]; sizes: CatalogItem[] }) {
+  const [today,setToday]=useState(()=>dayBR());
+  useEffect(()=>{const timer=window.setInterval(()=>setToday(dayBR()),60000);return ()=>window.clearInterval(timer);},[]);
   const [statusFilter, setStatusFilter] = useState('todos');
   const [typeFilter, setTypeFilter] = useState('todos');
   const [sizeFilter, setSizeFilter] = useState('todos');
@@ -417,7 +438,7 @@ function BudgetsPage({ budgets, search, setSearch, onNew, onEdit, onView, onDele
     else if (sortCol === 'status') cmp = a.status.localeCompare(b.status);
     return sortDir === 'asc' ? cmp : -cmp;
   });
-  return <><PageIntro eyebrow="Propostas comerciais" title="Orçamentos" description="Crie propostas detalhadas e acompanhe cada oportunidade." action={<button className="primary-button" onClick={onNew}><Plus size={17} /> Novo orçamento</button>} /><div className="surface-panel"><FilterBar search={search} setSearch={setSearch} placeholder="Buscar por número, cliente, valor, tipo ou tamanho..."><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="filter-select"><option value="todos">Todos os status</option><option value="pendente">Pendente</option><option value="aprovado">Aprovado</option><option value="recusado">Recusado</option></select><select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} className="filter-select"><option value="todos">Todos os tipos</option>{stairTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}</select><select value={sizeFilter} onChange={(event) => setSizeFilter(event.target.value)} className="filter-select"><option value="todos">Todos os tamanhos</option>{sizes.map((size) => <option key={size.id} value={size.id}>{size.label}</option>)}</select></FilterBar><div className="table-wrap"><table className="budget-table-grid"><thead><tr><SortHeader label="Nº" column="number" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Cliente" column="client" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Tipo de escada" column="type" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Tamanho" column="size" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Data" column="created_at" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Valor" column="total" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Status" column="status" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><th>Ações</th></tr></thead><tbody>{sorted.map((budget) => <tr key={budget.id}><td><strong className="quote-cell">#{quoteCode(budget.quote_number)}</strong></td><td><strong>{clientName(budget)}</strong><small className="quote-location">{clients.find(c=>c.id===budget.client_id)?.city}</small></td><td>{stairName(budget)}</td><td>{sizeLabel(budget)}</td><td className="muted-cell">{new Date(budget.created_at).toLocaleDateString('pt-BR')}</td><td><strong>{money(Number(budget.total))}</strong></td><td><select value={budget.status} onChange={(event) => void updateStatus(budget.id, event.target.value)} className="status-select"><option value="pendente">Pendente</option><option value="aprovado">Aprovado</option><option value="recusado">Recusado</option></select></td><td><div className="row-actions"><button className="icon-button" title="Visualizar" onClick={() => onView(budget)}><Eye size={16} /></button><button className="icon-button" title="Editar" onClick={() => onEdit(budget)}><Pencil size={16} /></button><button className="icon-button" title="Gerar PDF" onClick={() => printBudgetPDF(budget, clients, materials)}><Download size={16} /></button><button className="icon-button danger" title="Excluir" onClick={() => onDelete(budget.id)}><Trash2 size={16} /></button></div></td></tr>)}</tbody></table>{sorted.length === 0 && <EmptyState icon={<FileText />} title="Nenhum orçamento encontrado" text="Ajuste os filtros ou crie sua primeira proposta." />}</div></div></>;
+  return <><PageIntro eyebrow="Propostas comerciais" title="Orçamentos" description="Crie propostas detalhadas e acompanhe cada oportunidade." action={<button className="primary-button" onClick={onNew}><Plus size={17} /> Novo orçamento</button>} /><div className="surface-panel"><FilterBar search={search} setSearch={setSearch} placeholder="Buscar por número, cliente, valor, tipo ou tamanho..."><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="filter-select"><option value="todos">Todos os status</option><option value="pendente">Pendente</option><option value="aprovado">Aprovado</option><option value="recusado">Recusado</option></select><select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} className="filter-select"><option value="todos">Todos os tipos</option>{stairTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}</select><select value={sizeFilter} onChange={(event) => setSizeFilter(event.target.value)} className="filter-select"><option value="todos">Todos os tamanhos</option>{sizes.map((size) => <option key={size.id} value={size.id}>{size.label}</option>)}</select></FilterBar><div className="table-wrap"><table className="budget-table-grid"><thead><tr><SortHeader label="Nº" column="number" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Cliente" column="client" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Tipo de escada" column="type" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Tamanho" column="size" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Data" column="created_at" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Valor" column="total" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Status" column="status" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><th>Ações</th></tr></thead><tbody>{sorted.map((budget) => <tr key={budget.id}><td><strong className="quote-cell">#{quoteCode(budget.quote_number)}</strong></td><td><strong>{clientName(budget)}</strong><small className="quote-location">{clients.find(c=>c.id===budget.client_id)?.city}</small></td><td>{stairName(budget)}</td><td>{sizeLabel(budget)}</td><td className="muted-cell">{displayDay(dayBR(budget.created_at))}</td><td><strong>{money(Number(budget.total))}</strong></td><td><select value={budget.status} onChange={(event) => void updateStatus(budget.id, event.target.value)} className="status-select"><option value="pendente">Pendente</option><option value="aprovado">Aprovado</option><option value="recusado">Recusado</option></select><Deadline budget={budget} today={today}/></td><td><div className="row-actions"><button className="icon-button" title="Visualizar" onClick={() => onView(budget)}><Eye size={16} /></button><button className="icon-button" title="Editar" onClick={() => onEdit(budget)}><Pencil size={16} /></button><button className="icon-button" title="Gerar PDF" onClick={() => printBudgetPDF(budget, clients, materials)}><Download size={16} /></button><button className="icon-button danger" title="Excluir" onClick={() => onDelete(budget.id)}><Trash2 size={16} /></button></div></td></tr>)}</tbody></table>{sorted.length === 0 && <EmptyState icon={<FileText />} title="Nenhum orçamento encontrado" text="Ajuste os filtros ou crie sua primeira proposta." />}</div></div></>;
 }
 function Status({ status }: { status: string }) { return <span className={`status ${status}`}><span />{status === 'aprovado' ? 'Aprovado' : status === 'recusado' ? 'Recusado' : 'Pendente'}</span>; }
 
@@ -425,14 +446,14 @@ function Status({ status }: { status: string }) { return <span className={`statu
 function printBudgetPDF(budget: Budget, clients: Client[], materials: CatalogItem[]) {
   const client = clients.find((c) => c.id === budget.client_id);
   const clientN = client?.name ?? clientName(budget);
-  const clientAddress = addressOf(client);
-  const contact = [client?.cpf_cnpj && (client.person_type==='juridica'?'CNPJ ':'CPF ')+client.cpf_cnpj,
-    client?.rg && client.person_type==='fisica' && 'RG '+client.rg, client?.phone && 'Telefone '+client.phone].filter(Boolean).join('   ·   ');
+  const clientAddress = addressOf(budget.job_address??client);
+  const contact = [client && (client.person_type==='juridica'?'Pessoa jurídica':'Pessoa física'),client?.cpf_cnpj && (client.person_type==='juridica'?'CNPJ ':'CPF ')+client.cpf_cnpj,
+    client?.phone && 'Telefone '+client.phone].filter(Boolean).join('   ·   ');
   const docTitle = `${quoteCode(budget.quote_number)}-${clientN.replace(/[^a-zA-Z0-9À-ÿ]+/g, '-')}`.replace(/-+$/g, '');
   const safeTitle = escapeHtml(docTitle);
   const printWindow = window.open('', '_blank', 'width=820,height=640');
   if (!printWindow) { alert('Permita pop-ups para gerar o PDF do orçamento.'); return; }
-  const dateStr = new Date(budget.created_at).toLocaleDateString('pt-BR');
+  const dateStr = displayDay(dayBR(budget.created_at));
   const items = budget.budget_items ?? [];
   const itemsRows = items.length ? items.map((item) => {
     const mat = materials.find((m) => m.id === item.material_id);
@@ -499,16 +520,16 @@ function printBudgetPDF(budget: Budget, clients: Client[], materials: CatalogIte
     <section class="client-box">
       <h2>Dados do cliente</h2><strong>${escapeHtml(clientN)}</strong>
       ${contact ? '<p>'+escapeHtml(contact)+'</p>' : ''}
-      <div class="address"><h2>Endereço do cliente</h2>${escapeHtml(clientAddress || 'Endereço não informado no cadastro')}</div>
+      <div class="address"><h2>Endereço da obra</h2>${escapeHtml(clientAddress || 'Endereço não informado')}</div>
     </section>
     <div class="info-row">
       <div class="info"><small>Tipo</small><strong>${escapeHtml(stairName(budget))}</strong></div>
       <div class="info"><small>Tamanho</small><strong>${escapeHtml(sizeLabel(budget))}</strong></div>
-      <div class="info"><small>Data</small><strong>${escapeHtml(dateStr)}</strong></div>
+      <div class="info"><small>Válido até</small><strong>${displayDay(dueOf(budget))}</strong></div>
     </div>
     <div class="sec"><h2>Materiais</h2><table><thead><tr><th>Descrição</th><th>Qtd.</th></tr></thead><tbody>${itemsRows}</tbody></table></div>
     <div class="total-bar"><small>Valor total da proposta</small><strong>${escapeHtml(money(Number(budget.total)))}</strong></div>
-    <div class="validity">Proposta válida por 15 dias. Valores sujeitos a confirmação após visita técnica. Condições de pagamento a combinar.</div>
+    <div class="validity"><strong>Proposta válida até ${displayDay(dueOf(budget))}.</strong> Valores sujeitos a confirmação após visita técnica. Condições de pagamento a combinar.</div>
     <div class="bottom">
       <div class="sig"><div class="sig-line">Assinatura — Escadas Gomes</div></div>
       <div class="foot">Escadas Gomes · Orçamento #${quoteCode(budget.quote_number)}<br/>${escapeHtml(dateStr)}</div>
@@ -639,11 +660,11 @@ function KitManager({kits, materials, stairTypes, sizes, children}: {
   </>;
 }
 
-function SettingsPage({ kits, onOpenCatalog, onEditCatalogItem, onDeleteCatalogItem, showNotice, demoMode, stairTypes, sizes, materials, financialCategories }: { kits: KitStore; onOpenCatalog: (kind: CatalogKind) => void; onEditCatalogItem: (kind: CatalogKind, item: CatalogItem) => void; onDeleteCatalogItem: (kind: CatalogKind, id: string) => void; showNotice: (text: string) => void; demoMode: boolean; stairTypes: CatalogItem[]; sizes: CatalogItem[]; materials: CatalogItem[]; financialCategories: CatalogItem[] }) {
+function SettingsPage({ days,saveDays, kits, onOpenCatalog, onEditCatalogItem, onDeleteCatalogItem, showNotice, demoMode, stairTypes, sizes, materials, financialCategories }: { days:number; saveDays:(value:number)=>Promise<boolean>; kits: KitStore; onOpenCatalog: (kind: CatalogKind) => void; onEditCatalogItem: (kind: CatalogKind, item: CatalogItem) => void; onDeleteCatalogItem: (kind: CatalogKind, id: string) => void; showNotice: (text: string) => void; demoMode: boolean; stairTypes: CatalogItem[]; sizes: CatalogItem[]; materials: CatalogItem[]; financialCategories: CatalogItem[] }) {
   const [tab, setTab] = useState('perfil'); const [profile, setProfile] = useState({ full_name: '', phone: '', instagram: '' });
   useEffect(() => { if (!demoMode) supabase.from('profiles').select('full_name,phone,instagram').maybeSingle().then(({ data }) => { if (data) setProfile(data); }); }, [demoMode]);
   async function saveProfile(event: FormEvent) { event.preventDefault(); if (demoMode) { showNotice('Perfil atualizado (demonstração).'); return; } const user = (await supabase.auth.getUser()).data.user; if (!user) return; const { error } = await supabase.from('profiles').upsert({ id: user.id, ...profile }); if (!error) showNotice('Perfil atualizado.'); }
-  return <><PageIntro eyebrow="Preferências" title="Configurações" description="Personalize seus cadastros e deixe o sistema com a sua cara." /><div className="settings-layout"><aside className="settings-nav">{[['perfil', <UserRound size={17} />, 'Meu perfil'], ['categorias', <BarChart3 size={17} />, 'Categorias'], ['escadas', <Hammer size={17} />, 'Tipos de escada'], ['materiais', <Building2 size={17} />, 'Materiais'], ['medidas', <SlidersHorizontal size={17} />, 'Tamanhos'], ['senha', <ShieldCheck size={17} />, 'Segurança']].map(([key, icon, label]) => <button key={String(key)} className={tab === key ? 'active' : ''} onClick={() => setTab(String(key))}>{icon}<span>{label}</span></button>)}</aside><section className="surface-panel settings-content">{tab === 'perfil' && <form onSubmit={saveProfile}><SectionHeading title="Meu perfil" text="Essas informações aparecem nos seus documentos." /><div className="form-grid"><label>Nome completo<input value={profile.full_name} onChange={(event) => setProfile({ ...profile, full_name: event.target.value })} placeholder="Seu nome" /></label><label>Telefone<input value={profile.phone} onChange={(event) => setProfile({ ...profile, phone: event.target.value })} placeholder="(00) 00000-0000" /></label><label>Instagram<input value={profile.instagram} onChange={(event) => setProfile({ ...profile, instagram: event.target.value })} placeholder="@seuinstagram" /></label></div><button className="primary-button">Salvar perfil</button></form>}{tab === 'categorias' && <CatalogManager kind="financial_categories" onOpen={onOpenCatalog} onEdit={onEditCatalogItem} onDelete={onDeleteCatalogItem} items={financialCategories} />}{tab === 'escadas' && <CatalogManager kind="stair_types" onOpen={onOpenCatalog} onEdit={onEditCatalogItem} onDelete={onDeleteCatalogItem} items={stairTypes} />}{tab === 'materiais' && <KitManager kits={kits} materials={materials} stairTypes={stairTypes} sizes={sizes}><CatalogManager kind="materials" onOpen={onOpenCatalog} onEdit={onEditCatalogItem} onDelete={onDeleteCatalogItem} items={materials} /></KitManager>}{tab === 'medidas' && <CatalogManager kind="stair_sizes" onOpen={onOpenCatalog} onEdit={onEditCatalogItem} onDelete={onDeleteCatalogItem} items={sizes} />}{tab === 'senha' && <PasswordForm showNotice={showNotice} demoMode={demoMode} />}</section></div></>;
+  return <><PageIntro eyebrow="Preferências" title="Configurações" description="Personalize seus cadastros e deixe o sistema com a sua cara." /><div className="settings-layout"><aside className="settings-nav">{[['perfil', <UserRound size={17} />, 'Meu perfil'], ['prazos', <FileText size={17} />, 'Orçamentos'], ['categorias', <BarChart3 size={17} />, 'Categorias'], ['escadas', <Hammer size={17} />, 'Tipos de escada'], ['materiais', <Building2 size={17} />, 'Materiais'], ['medidas', <SlidersHorizontal size={17} />, 'Tamanhos'], ['senha', <ShieldCheck size={17} />, 'Segurança']].map(([key, icon, label]) => <button key={String(key)} className={tab === key ? 'active' : ''} onClick={() => setTab(String(key))}>{icon}<span>{label}</span></button>)}</aside><section className="surface-panel settings-content">{tab === 'prazos' && <Preferences days={days} save={saveDays}/>}{tab === 'perfil' && <form onSubmit={saveProfile}><SectionHeading title="Meu perfil" text="Essas informações aparecem nos seus documentos." /><div className="form-grid"><label>Nome completo<input value={profile.full_name} onChange={(event) => setProfile({ ...profile, full_name: event.target.value })} placeholder="Seu nome" /></label><label>Telefone<input value={profile.phone} onChange={(event) => setProfile({ ...profile, phone: event.target.value })} placeholder="(00) 00000-0000" /></label><label>Instagram<input value={profile.instagram} onChange={(event) => setProfile({ ...profile, instagram: event.target.value })} placeholder="@seuinstagram" /></label></div><button className="primary-button">Salvar perfil</button></form>}{tab === 'categorias' && <CatalogManager kind="financial_categories" onOpen={onOpenCatalog} onEdit={onEditCatalogItem} onDelete={onDeleteCatalogItem} items={financialCategories} />}{tab === 'escadas' && <CatalogManager kind="stair_types" onOpen={onOpenCatalog} onEdit={onEditCatalogItem} onDelete={onDeleteCatalogItem} items={stairTypes} />}{tab === 'materiais' && <KitManager kits={kits} materials={materials} stairTypes={stairTypes} sizes={sizes}><CatalogManager kind="materials" onOpen={onOpenCatalog} onEdit={onEditCatalogItem} onDelete={onDeleteCatalogItem} items={materials} /></KitManager>}{tab === 'medidas' && <CatalogManager kind="stair_sizes" onOpen={onOpenCatalog} onEdit={onEditCatalogItem} onDelete={onDeleteCatalogItem} items={sizes} />}{tab === 'senha' && <PasswordForm showNotice={showNotice} demoMode={demoMode} />}</section></div></>;
 }
 function CatalogManager({ kind, onOpen, onEdit, onDelete, items }: { kind: CatalogKind; onOpen: (kind: CatalogKind) => void; onEdit: (kind: CatalogKind, item: CatalogItem) => void; onDelete: (kind: CatalogKind, id: string) => void; items: CatalogItem[] }) {
   const titles: Record<CatalogKind, [string, string]> = { financial_categories: ['Categorias', 'Receitas, despesas e subcategorias'], stair_types: ['Tipos de escada', 'Cadastre os modelos que sua empresa fabrica'], materials: ['Materiais', 'Itens que podem compor um orçamento'], stair_sizes: ['Tamanhos de escada', 'Medidas prontas para agilizar sua proposta'] };
@@ -652,9 +673,52 @@ function CatalogManager({ kind, onOpen, onEdit, onDelete, items }: { kind: Catal
 function PasswordForm({ showNotice, demoMode }: { showNotice: (text: string) => void; demoMode: boolean }) { const [password, setPassword] = useState(''); async function submit(event: FormEvent) { event.preventDefault(); if (demoMode) { setPassword(''); showNotice('Senha alterada (demonstração).'); return; } const { error } = await supabase.auth.updateUser({ password }); if (!error) { setPassword(''); showNotice('Senha alterada com sucesso.'); } } return <form onSubmit={submit}><SectionHeading title="Segurança" text="Atualize sua senha de acesso." /><label>Nova senha<input type="password" minLength={6} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Digite uma nova senha" required /></label><button className="primary-button">Alterar senha</button></form>; }
 function SectionHeading({ title, text }: { title: string; text: string }) { return <div className="section-heading"><h2>{title}</h2><p>{text}</p></div>; }
 
-function ClientModal({ editing, onClose, onSaved, demoMode, demoSave, demoUpdate }: { editing: Client | null; onClose: () => void; onSaved: () => void; demoMode: boolean; demoSave: (data: Record<string, string>) => Promise<void>; demoUpdate: (id: string, data: Record<string, string>) => Promise<void> }) {
-  const [form, setForm] = useState({ person_type: editing?.person_type ?? 'fisica', name: editing?.name ?? '', rg: editing?.rg ?? '', cpf_cnpj: editing?.cpf_cnpj ?? '', sex: (editing?.sex ?? '') as Sex, phone: maskPhone(editing?.phone ?? ''), birth_date: editing?.birth_date ?? '', street: editing?.street ?? '', number: editing?.number ?? '', neighborhood: editing?.neighborhood ?? '', city: editing?.city ?? '', state: editing?.state ?? '', postal_code: editing?.postal_code ?? '' });
-  const [saving, setSaving] = useState(false);
+type Site = {street:string; number:string; neighborhood:string; city:string; state:string; postal_code:string};
+type Terms = {validity_days:number; job_address:Site; same_address:boolean};
+function siteOf(c?:Partial<Site>):Site {
+  return {street:c?.street||'',number:c?.number||'',neighborhood:c?.neighborhood||'',
+    city:c?.city||'',state:c?.state||'',postal_code:c?.postal_code||''};
+}
+function dayBR(timestamp?:string) {
+  return new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(timestamp?new Date(timestamp):new Date());
+}
+function dueDay(day:string,days:number) {
+  const date=new Date(day+'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate()+days);
+  return date.toISOString().slice(0,10);
+}
+const displayDay=(day:string)=>day.split('-').reverse().join('/');
+const dueOf=(budget:Budget)=>dueDay(dayBR(budget.created_at),budget.validity_days??15);
+function Deadline({budget,today}:{budget:Budget;today:string}) {
+  if(budget.status!=='pendente') return null;
+  const end=dueOf(budget);
+  const [kind,label]=end<today?['late','Vencido']:end<=dueDay(today,3)?['soon','Vence em breve']:['ok','Vigente'];
+  return <small className={'deadline '+kind}>{label} · {displayDay(end)}</small>;
+}
+function Preferences({days,save}:{days:number;save:(value:number)=>Promise<boolean>}) {
+  const [value,set]=useState(String(days));
+  const [note,notify]=useState('');
+  const [busy,wait]=useState(false);
+  useEffect(()=>set(String(days)),[days]);
+  return <form onSubmit={async e=>{
+    e.preventDefault();wait(true);
+    try {notify(await save(Number(value))?'Validade padrão salva.':'Não foi possível salvar a validade.');}
+    finally {wait(false);}
+  }}>
+    <SectionHeading title="Orçamentos" text="O prazo conta a partir da emissão, em dias corridos. Propostas já salvas mantêm a validade original."/>
+    <label>Validade padrão (dias)<input type="number" min="1" max="3650" required value={value} onChange={e=>{set(e.target.value);notify('');}}/></label>
+    <div><button className="primary-button" disabled={busy}>Salvar validade</button></div>
+    <p role="status">{note}</p>
+  </form>;
+}
+function PersonTags({client,budgets}:{client:Client;budgets:Budget[]}) {
+  const rows=budgets.filter(b=>b.client_id===client.id);
+  const approvals=rows.filter(b=>b.status==='aprovado').length;
+  const key=approvals>1?'repeat':approvals?'won':rows.some(b=>b.status==='pendente')?'pending':rows.length?'lost':'new';
+  return <div className="person-tags"><span className="soft-badge">{client.person_type==='juridica'?'Pessoa jurídica':'Pessoa física'}</span>
+    <span className={'rel-pill rel-'+key}>{relationshipLabels[key]}{approvals>1?' · '+approvals+' aprovações':''}</span></div>;
+}
+function usePostal<T extends Site>(form:T,setForm:React.Dispatch<React.SetStateAction<T>>) {
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
   const request = useRef<AbortController | null>(null);
@@ -740,6 +804,12 @@ function ClientModal({ editing, onClose, onSaved, demoMode, demoSave, demoUpdate
     if (result.street && document.activeElement === input) numberInput.current?.focus();
   }
 
+  return {change,lookup,notice,loading,cepInput,numberInput};
+}
+function ClientModal({ editing, onClose, onSaved, demoMode, demoSave, demoUpdate }: { editing: Client | null; onClose: () => void; onSaved: () => void; demoMode: boolean; demoSave: (data: Record<string, string>) => Promise<void>; demoUpdate: (id: string, data: Record<string, string>) => Promise<void> }) {
+  const [form, setForm] = useState({ person_type: editing?.person_type ?? 'fisica', name: editing?.name ?? '', rg: editing?.rg ?? '', cpf_cnpj: editing?.cpf_cnpj ?? '', sex: (editing?.sex ?? '') as Sex, phone: maskPhone(editing?.phone ?? ''), birth_date: editing?.birth_date ?? '', street: editing?.street ?? '', number: editing?.number ?? '', neighborhood: editing?.neighborhood ?? '', city: editing?.city ?? '', state: editing?.state ?? '', postal_code: editing?.postal_code ?? '' });
+  const [saving, setSaving] = useState(false);
+  const {change,lookup,notice,loading,cepInput,numberInput}=usePostal(form,setForm);
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (loading) return;
@@ -791,24 +861,24 @@ function ClientModal({ editing, onClose, onSaved, demoMode, demoSave, demoUpdate
   </ModalShell>;
 }
 
-function BudgetDetailModal({ budget, clients, materials, onClose, onPrint }: { budget: Budget; clients: Client[]; materials: CatalogItem[]; onClose: () => void; onPrint: (b: Budget) => void }) {
+function BudgetDetailModal({ budgets, budget, clients, materials, onClose, onPrint }: { budgets:Budget[]; budget: Budget; clients: Client[]; materials: CatalogItem[]; onClose: () => void; onPrint: (b: Budget) => void }) {
   const client = clients.find((c) => c.id === budget.client_id);
   const items = budget.budget_items ?? [];
   const statusLabel = budget.status === 'aprovado' ? 'Aprovado' : budget.status === 'recusado' ? 'Recusado' : 'Pendente';
   return <ModalShell title={`Orçamento #${quoteCode(budget.quote_number)}`} subtitle={clientName(budget)} onClose={onClose}><div className="detail-view">
     <div className="detail-status-row"><span className={`status ${budget.status}`}><span />{statusLabel}</span><strong className="detail-total">{money(Number(budget.total))}</strong></div>
-    <div className="detail-info-grid"><div className="detail-info-item"><small>Cliente</small><strong>{clientName(budget)}</strong><span>{client?.phone}</span></div><div className="detail-info-item"><small>Tipo de escada</small><strong>{stairName(budget)}</strong></div><div className="detail-info-item"><small>Tamanho</small><strong>{sizeLabel(budget)}</strong></div><div className="detail-info-item"><small>Emissão</small><strong>{new Date(budget.created_at).toLocaleDateString('pt-BR')}</strong></div></div>
-    <div className="quote-address"><b>Endereço do cliente</b>{addressOf(client)||"Não informado"}</div><div className="detail-section"><h3>Materiais</h3>{items.length === 0 ? <p className="detail-empty">Nenhum material vinculado a este orçamento.</p> : <div className="detail-materials">{items.map((item, index) => { const mat = materials.find((m) => m.id === item.material_id); return <div className="detail-material-item" key={`${index}-${item.material_id}`}><div><strong>{item.material_name || mat?.name || '—'}</strong>{(item.material_description ?? mat?.description) && <small>{item.material_description ?? mat?.description}</small>}</div><span className="detail-qty">{item.quantity} {item.material_unit ?? mat?.unit ?? 'un'}</span></div>; })}</div>}</div>
+    <div className="detail-info-grid"><div className="detail-info-item"><small>Cliente</small><strong>{clientName(budget)}</strong><span>{client?.phone}</span>{client && <PersonTags client={client} budgets={budgets}/>}</div><div className="detail-info-item"><small>Tipo de escada</small><strong>{stairName(budget)}</strong></div><div className="detail-info-item"><small>Tamanho</small><strong>{sizeLabel(budget)}</strong></div><div className="detail-info-item"><small>Emissão</small><strong>{displayDay(dayBR(budget.created_at))}</strong><small>Válido até {displayDay(dueOf(budget))}</small></div></div>
+    <div className="quote-address"><b>Endereço da obra</b>{addressOf(budget.job_address??client)||"Não informado"}</div><div className="detail-section"><h3>Materiais</h3>{items.length === 0 ? <p className="detail-empty">Nenhum material vinculado a este orçamento.</p> : <div className="detail-materials">{items.map((item, index) => { const mat = materials.find((m) => m.id === item.material_id); return <div className="detail-material-item" key={`${index}-${item.material_id}`}><div><strong>{item.material_name || mat?.name || '—'}</strong>{(item.material_description ?? mat?.description) && <small>{item.material_description ?? mat?.description}</small>}</div><span className="detail-qty">{item.quantity} {item.material_unit ?? mat?.unit ?? 'un'}</span></div>; })}</div>}</div>
     <div className="detail-actions"><button className="outline-button" onClick={onClose}>Fechar</button><button className="primary-button" onClick={() => onPrint(budget)}><Download size={16} /> Gerar PDF</button></div>
   </div></ModalShell>;
 }
-function addressOf(c?: Client) {
+function addressOf(c?: Partial<Site>) {
   const cep = c?.postal_code?.replace(/\D/g,'').replace(/^(\d{5})(\d{3})$/, '$1-$2');
   return [[c?.street?.trim(),c?.number?.trim()].filter(Boolean).join(', '), c?.neighborhood,
     [c?.city,c?.state].filter(Boolean).join(' / '), cep && 'CEP '+cep].filter(Boolean).join(' · ');
 }
 const fold = (text:string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
-function BudgetCustomer({clients, value, choose}: {clients:Client[];value:string;choose:(id:string)=>void}) {
+function BudgetCustomer({ budgets,clients, value, choose}: { budgets:Budget[];clients:Client[];value:string;choose:(id:string)=>void}) {
   const current = clients.find(c=>c.id===value);
   const [query, search] = useState('');
   const [open, toggle] = useState(false);
@@ -833,7 +903,7 @@ function BudgetCustomer({clients, value, choose}: {clients:Client[];value:string
   return <section className="quote-customer" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget)) toggle(false);}}>
     <div className="quote-title"><span>01</span> Cliente</div>
     {current && !open ? <div className="quote-person">
-      <div><strong>{current.name}</strong><small>{[current.cpf_cnpj,current.phone].filter(Boolean).join(' · ')}</small></div>
+      <div><strong>{current.name}</strong><PersonTags client={current} budgets={budgets}/><small>{[current.cpf_cnpj,current.phone].filter(Boolean).join(' · ')}</small></div>
       <button type="button" className="outline-button small" onClick={()=>{toggle(true);requestAnimationFrame(()=>field.current?.focus());}}>Trocar</button>
       <div className="quote-address"><b>Endereço do cliente</b>{addressOf(current)||'Não informado'}
         {!current.street && <small>Complete a rua no cadastro do cliente antes de emitir o PDF.</small>}
@@ -868,10 +938,21 @@ function BudgetCustomer({clients, value, choose}: {clients:Client[];value:string
   </section>;
 }
 
-function BudgetModal({ kits, editing, clients, stairTypes, sizes, materials, onClose, onSaved, demoMode, demoSave, demoUpdate }: { kits: KitStore; editing: Budget | null; clients: Client[]; stairTypes: CatalogItem[]; sizes: CatalogItem[]; materials: CatalogItem[]; onClose: () => void; onSaved: () => void; demoMode: boolean; demoSave: (data: { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => Promise<void>; demoUpdate: (id: string, data: { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => Promise<void> }) {
+function BudgetModal({ days,budgets, kits, editing, clients, stairTypes, sizes, materials, onClose, onSaved, demoMode, demoSave, demoUpdate }: { days:number; budgets:Budget[]; kits: KitStore; editing: Budget | null; clients: Client[]; stairTypes: CatalogItem[]; sizes: CatalogItem[]; materials: CatalogItem[]; onClose: () => void; onSaved: () => void; demoMode: boolean; demoSave: (data: Terms & { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => Promise<void>; demoUpdate: (id: string, data: Terms & { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => Promise<void> }) {
   const [clientId, setClientId] = useState(editing?.client_id ?? ''); const [typeId, setTypeId] = useState(editing?.stair_type_id ?? ''); const [sizeId, setSizeId] = useState(editing?.stair_size_id ?? ''); const [total, setTotal] = useState(editing ? String(editing.total) : ''); const [lines, setLines] = useState<BudgetLine[]>(editing?.budget_items ?? []); const [saving, setSaving] = useState(false);
   const addLine = () => setLines([...lines, { material_id: materials[0]?.id ?? '', material_name: materials[0]?.name ?? '', quantity: 1, unit_price: 0 }]);
   const updateLine = (index: number, field: keyof BudgetLine, value: string) => setLines(lines.map((line, itemIndex) => itemIndex === index ? { ...line, [field]: field === 'quantity' || field === 'unit_price' ? Number(value) : value, ...(field === 'material_id' ? { default_quantity: undefined, material_unit: undefined, material_description: undefined, material_name: materials.find((material) => material.id === value)?.name ?? '' } : {}) } : line));
+  const [validity,setValidity]=useState(String(editing?.validity_days??days));
+  const issueDay=dayBR(editing?.created_at);
+  const valid=Number.isInteger(+validity) && +validity>0 && +validity<=3650;
+  const endDay=valid?dueDay(issueDay,+validity):'';
+  const [same,setSame]=useState(editing?.same_address??true);
+  const [form,setForm]=useState(siteOf(editing?.same_address===false?editing.job_address:undefined));
+  const {change,lookup,notice,loading,cepInput,numberInput}=usePostal(form,setForm);
+  const customer=clients.find(c=>c.id===clientId);
+  const original=editing?.client_id===clientId && editing?.same_address && editing?.job_address;
+  const [refresh,setRefresh]=useState(false);
+  const site=same?(original && !refresh?original:siteOf(customer)):form;
   const [picker, setPicker] = useState(false);
   const [ignored, setIgnored] = useState<string[]>([]);
   const [message, setMessage] = useState('');
@@ -903,9 +984,9 @@ function BudgetModal({ kits, editing, clients, stairTypes, sizes, materials, onC
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!clientId || saving) return;
+    if (!clientId || saving || !valid || (!same && loading)) return;
     setSaving(true); setFailure('');
-    const data = {client_id:clientId,stair_type_id:typeId||null,stair_size_id:sizeId||null,total:Number(total)||0,
+    const data = {validity_days:+validity,same_address:same,job_address:site,client_id:clientId,stair_type_id:typeId||null,stair_size_id:sizeId||null,total:Number(total)||0,
       lines:lines.map(l=>{
         const mat=materials.find(m=>m.id===l.material_id);
         return {...l,material_unit:l.material_unit??mat?.unit??'un',material_description:l.material_description??mat?.description??''};
@@ -923,9 +1004,27 @@ function BudgetModal({ kits, editing, clients, stairTypes, sizes, materials, onC
     finally { setSaving(false); }
   }
   return <ModalShell title={editing ? 'Editar orçamento' : 'Novo orçamento'} subtitle="Monte uma proposta clara e completa para o seu cliente." onClose={onClose}><form className="quote-form" onSubmit={submit}>
-    <BudgetCustomer clients={clients} value={clientId} choose={setClientId}/>
-    <div className="quote-title"><span>02</span> Dados da escada</div>
-    <div className="form-grid"><label>Tipo de escada<select value={typeId} onChange={(event) => setTypeId(event.target.value)}><option value="">Selecione um tipo</option>{stairTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}</select></label><label>Tamanho<select value={sizeId} onChange={(event) => setSizeId(event.target.value)}><option value="">Selecione uma medida</option>{sizes.map((size) => <option key={size.id} value={size.id}>{size.label}</option>)}</select></label><label>Valor total (R$)<input type="number" min="0" step="0.01" value={total} onChange={(event) => setTotal(event.target.value)} placeholder="0,00" /></label></div>    <div className="kit-row kit-heading"><div className="quote-title"><span>03</span> Materiais</div><div className="kit-actions">
+    <BudgetCustomer budgets={budgets} clients={clients} value={clientId} choose={setClientId}/>
+    <div className="quote-title"><span>02</span> Endereço da obra</div>
+    <label className="site-switch"><input type="checkbox" checked={same} onChange={e=>{setSame(e.target.checked);setRefresh(true);}}/>Usar o endereço do cliente</label>
+    {same ? customer && <div className="quote-address">{addressOf(site)||'Endereço não informado'}
+      {original && !refresh && addressOf(site)!==addressOf(customer) && <button className="outline-button small" type="button" onClick={()=>setRefresh(true)}>Atualizar pelo cadastro</button>}</div>
+      : <div className="form-grid site-grid client-fields">
+        <label>CEP
+          <input inputMode="numeric" ref={cepInput} autoComplete="postal-code" placeholder="00000-000"
+            value={form.postal_code} onChange={event => void lookup(event.currentTarget)} />
+        </label>
+        <label>Número<input ref={numberInput} value={form.number} onChange={(event) => change('number', event.target.value)} /></label>
+        <small className="wide" role="status">{notice} { !loading && (notice.startsWith('Falha') || notice.startsWith('CEP não')) &&
+          <button type="button" className="outline-button" onClick={() => cepInput.current && void lookup(cepInput.current)}>Tentar novamente</button>}
+        </small>
+        <label>Rua<input required value={form.street} onChange={(event) => change('street', event.target.value)} placeholder="Rua, avenida ou rodovia" /></label>
+        <label>Bairro<input value={form.neighborhood} onChange={(event) => change('neighborhood', event.target.value)} /></label>
+        <label>Cidade<input required value={form.city} onChange={(event) => change('city', event.target.value)} /></label>
+        <label>Estado<input value={form.state} onChange={(event) => change('state', event.target.value)} placeholder="UF" /></label>
+      </div>}
+    <div className="quote-title"><span>03</span> Dados da escada</div>
+    <div className="form-grid"><label>Tipo de escada<select value={typeId} onChange={(event) => setTypeId(event.target.value)}><option value="">Selecione um tipo</option>{stairTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}</select></label><label>Tamanho<select value={sizeId} onChange={(event) => setSizeId(event.target.value)}><option value="">Selecione uma medida</option>{sizes.map((size) => <option key={size.id} value={size.id}>{size.label}</option>)}</select></label><label>Valor total (R$)<input type="number" min="0" step="0.01" value={total} onChange={(event) => setTotal(event.target.value)} placeholder="0,00" /></label></div>    <div className="kit-row kit-heading"><div className="quote-title"><span>04</span> Materiais</div><div className="kit-actions">
       <button type="button" className="outline-button small" onClick={()=>setPicker(!picker)}>{picker?'Fechar grupos':'+ Adicionar grupo'}</button>
       <button type="button" className="outline-button small" disabled={!materials.length} onClick={addLine}>+ Adicionar material</button>
     </div></div>
@@ -947,8 +1046,15 @@ function BudgetModal({ kits, editing, clients, stairTypes, sizes, materials, onC
       <label>Qtd. final<input required type="number" min="0.01" step="0.01" value={line.quantity||''} onChange={e=>updateLine(index,'quantity',e.target.value)}/></label>
       <button type="button" className="icon-button danger" aria-label={'Remover '+line.material_name} onClick={()=>setLines(lines.filter((_,j)=>j!==index))}><Trash2 size={16}/></button>
     </div>)}
+    <div className="quote-title"><span>05</span> Validade da proposta</div>
+    <div className="terms-grid">
+      <div>Emissão<strong>{displayDay(issueDay)}</strong></div>
+      <label>Validade (dias)<input type="number" required min="1" max="3650" value={validity} onChange={e=>setValidity(e.target.value)}/></label>
+      <div>Válido até<strong>{endDay?displayDay(endDay):'—'}</strong></div>
+    </div>
+    {endDay && endDay<dayBR() && <small role="status">Este prazo já terminou. Aumente os dias para prorrogar a proposta.</small>}
     {failure && <p role="alert">{failure}</p>}
-{!clientId && <p className="form-hint">Selecione um cliente para salvar o orçamento.</p>}<ModalActions onClose={onClose} saving={saving} editing={!!editing} /></form></ModalShell>;
+{!clientId && <p className="form-hint">Selecione um cliente para salvar o orçamento.</p>}<ModalActions disabled={!clientId || (!same && loading) || !valid} onClose={onClose} saving={saving} editing={!!editing} /></form></ModalShell>;
 }
 
 function CatalogModal({ kind, editing, onClose, onSaved, demoMode, demoSave, demoUpdate }: { kind: CatalogKind; editing: CatalogItem | null; onClose: () => void; onSaved: () => void; demoMode: boolean; demoSave: (kind: CatalogKind, payload: Record<string, unknown>) => Promise<void>; demoUpdate: (kind: CatalogKind, id: string, payload: Record<string, unknown>) => Promise<void> }) {
