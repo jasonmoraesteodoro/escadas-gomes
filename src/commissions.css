@@ -1,0 +1,44 @@
+.referrals {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.referral {
+  border: 1px solid #e9e4e0;
+  border-radius: 12px;
+  padding: 15px;
+  grid-column: 1/-1;
+  min-width: 0;
+}
+.referral > label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-direction: row;
+}
+.referral input[type='checkbox'] {
+  width: 17px;
+  height: 17px;
+  accent-color: #ad2029;
+}
+.referral .form-grid,
+.referral p,
+.referrals p {
+  margin-top: 10px;
+}
+.referrals p,
+.referral small {
+  color: #746864;
+  font-size: 13px;
+}
+.referral-row {
+  border-bottom: 1px solid #efebe8;
+  padding: 14px 0;
+}
+.referrals .fin-kpis {
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+}
+.fin .ag-tabs {
+  flex-wrap: wrap;
+}

@@ -1,3 +1,5 @@
+import {useContext} from 'react';
+import {Referrals,Partners,ReferralFields,initial,type Referral,usePaid} from './Commissions'
 import {Finance,Groups,useLedger} from './Finance';
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -14,7 +16,7 @@ type CatalogKind = 'stair_types' | 'stair_sizes' | 'materials' | 'financial_cate
 type Sex = 'masculino' | 'feminino' | 'outro' | '';
 type Client = { id: string; name: string; person_type: 'fisica' | 'juridica'; cpf_cnpj: string; city: string; phone?: string; sex?: Sex; rg?: string; birth_date?: string | null; street?: string; number?: string; neighborhood?: string; state?: string; postal_code?: string };
 type CatalogItem = { id: string; name?: string; label?: string; meters?: number; unit?: string; kind?: string; description?: string };
-type Budget = Partial<Terms> & { id: string; quote_number: number; total: number; status: string; created_at: string; clients: { name: string }[] | null; stair_types: { name: string }[] | null; stair_sizes: { label: string }[] | null; client_id?: string; stair_type_id?: string | null; stair_size_id?: string | null; budget_items?: BudgetLine[] };
+type Budget = Partial<Referral> & Partial<Terms> & { id: string; quote_number: number; total: number; status: string; created_at: string; clients: { name: string }[] | null; stair_types: { name: string }[] | null; stair_sizes: { label: string }[] | null; client_id?: string; stair_type_id?: string | null; stair_size_id?: string | null; budget_items?: BudgetLine[] };
 type BudgetLine = { default_quantity?: number; material_unit?: string; material_description?: string; material_id: string; material_name: string; quantity: number; unit_price: number };
 
 const money = (value: number) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -104,7 +106,7 @@ function App() {
     setLoading(true);
     const [clientResult, budgetResult, typeResult, sizeResult, materialResult] = await Promise.all([
       supabase.from('clients').select('id,name,person_type,cpf_cnpj,city,rg,sex,phone,street,number,neighborhood,state,postal_code,birth_date').order('name'),
-      supabase.from('budgets').select('id,quote_number,total,status,created_at,validity_days,same_address,job_address,client_id,stair_type_id,stair_size_id,clients(name),stair_types(name),stair_sizes(label),budget_items(material_id,material_name,quantity,unit_price,default_quantity,material_unit,material_description)').order('created_at', { ascending: false }),
+      supabase.from('budgets').select('id,quote_number,total,status,created_at,partner_id,rate,fixed,received,validity_days,same_address,job_address,client_id,stair_type_id,stair_size_id,clients(name),stair_types(name),stair_sizes(label),budget_items(material_id,material_name,quantity,unit_price,default_quantity,material_unit,material_description)').order('created_at', { ascending: false }),
       supabase.from('stair_types').select('id,name').order('name'),
       supabase.from('stair_sizes').select('id,label,meters').order('meters'),
       supabase.from('materials').select('id,name,unit,description').order('name'),
@@ -178,20 +180,20 @@ function App() {
     return Promise.resolve();
   };
 
-  const demoSaveBudget = (data: Terms & { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => {
+  const demoSaveBudget = (data: Terms & Referral & { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => {
     const number = (budgets.reduce((max, b) => Math.max(max, b.quote_number), 0)) + 1;
     const client = clients.find((c) => c.id === data.client_id);
     const type = stairTypes.find((t) => t.id === data.stair_type_id);
     const size = sizes.find((s) => s.id === data.stair_size_id);
-    const newBudget: Budget = { id: uid(), quote_number: number, total: data.total, status: 'pendente', created_at: new Date().toISOString(), clients: client ? [{ name: client.name }] : null, stair_types: type ? [{ name: type.name ?? '' }] : null, stair_sizes: size ? [{ label: size.label ?? '' }] : null, validity_days:data.validity_days, same_address:data.same_address, job_address:data.job_address, budget_items: data.lines, client_id: data.client_id, stair_type_id: data.stair_type_id, stair_size_id: data.stair_size_id };
+    const newBudget: Budget = { id: uid(), quote_number: number, total: data.total, status: 'pendente', created_at: new Date().toISOString(), clients: client ? [{ name: client.name }] : null, stair_types: type ? [{ name: type.name ?? '' }] : null, stair_sizes: size ? [{ label: size.label ?? '' }] : null, validity_days:data.validity_days, same_address:data.same_address, job_address:data.job_address,...initial(data), budget_items: data.lines, client_id: data.client_id, stair_type_id: data.stair_type_id, stair_size_id: data.stair_size_id };
     setBudgets((prev) => [newBudget, ...prev]);
     return Promise.resolve();
   };
-  const demoUpdateBudget = (id: string, data: Terms & { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => {
+  const demoUpdateBudget = (id: string, data: Terms & Referral & { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => {
     const client = clients.find((c) => c.id === data.client_id);
     const type = stairTypes.find((t) => t.id === data.stair_type_id);
     const size = sizes.find((s) => s.id === data.stair_size_id);
-    setBudgets((prev) => prev.map((b) => b.id === id ? { ...b, client_id: data.client_id, stair_type_id: data.stair_type_id, stair_size_id: data.stair_size_id, total: data.total, clients: client ? [{ name: client.name }] : null, stair_types: type ? [{ name: type.name ?? '' }] : null, stair_sizes: size ? [{ label: size.label ?? '' }] : null, validity_days:data.validity_days, same_address:data.same_address, job_address:data.job_address, budget_items: data.lines } : b));
+    setBudgets((prev) => prev.map((b) => b.id === id ? { ...b, client_id: data.client_id, stair_type_id: data.stair_type_id, stair_size_id: data.stair_size_id, total: data.total, clients: client ? [{ name: client.name }] : null, stair_types: type ? [{ name: type.name ?? '' }] : null, stair_sizes: size ? [{ label: size.label ?? '' }] : null, validity_days:data.validity_days, same_address:data.same_address, job_address:data.job_address,...initial(data), budget_items: data.lines } : b));
     return Promise.resolve();
   };
   const demoDeleteBudget = (id: string) => { setBudgets((prev) => prev.filter((b) => b.id !== id)); return Promise.resolve(); };
@@ -209,6 +211,7 @@ function App() {
     if (!error) { await loadData(); showNotice('Cliente excluído.'); }
   }
   async function deleteBudget(id: string) {
+ if(ledger.isPaid(id))return showNotice('Orçamento com comissão paga.');
     if(schedule.sorted.some(e=>e.budget_id===id)){showNotice("Existe um compromisso vinculado. Verifique a agenda.");return;}
     if (!window.confirm('Tem certeza que deseja excluir este orçamento?')) return;
     if (demoMode) { await demoDeleteBudget(id); showNotice('Orçamento excluído.'); return; }
@@ -233,7 +236,7 @@ function App() {
   const closeModal = () => { fromVisit(null); setModal(null); setEditingClient(null); setEditingBudget(null); setViewingBudget(null);  setEditingCatalogItem(null); };
 
   return (
-    <div className="app-shell">
+    <Referrals.Provider value={{f:ledger,clients,budgets,demo:demoMode,confirm:id=>setBudgets(old=>old.map(q=>q.id===id?{...q,received:true}:q))}}><div className="app-shell">
       <aside className="sidebar">
         <div className="brand"><span className="brand-mark logo-mark"><img src="/assets/icons/image.png" alt="Logo Gomes" /></span><span><strong>Escadas Gomes</strong><small>Controle de obras</small></span></div>
         <nav className="main-nav">
@@ -265,7 +268,7 @@ function App() {
       {modal === 'budgetDetail' && viewingBudget && <BudgetDetailModal budgets={budgets} budget={viewingBudget} clients={clients} materials={materials} onClose={closeModal} onPrint={(b) => printBudgetPDF(b, clients, materials)} />}
       {modal === 'catalog' && <CatalogModal kind={catalogKind} editing={editingCatalogItem} onClose={closeModal} onSaved={() => { closeModal(); if (!demoMode) void loadData(); showNotice(editingCatalogItem ? 'Cadastro atualizado com sucesso.' : 'Cadastro salvo com sucesso.'); }} demoMode={demoMode} demoSave={demoSaveCatalogItem} demoUpdate={demoUpdateCatalogItem} />}
       {notice && <div className="toast"><Check size={17} /> {notice}</div>}
-    </div>
+    </div></Referrals.Provider>
   );
 }
 
@@ -398,7 +401,9 @@ function BudgetsPage({ schedule,budgets, search, setSearch, onNew, onEdit, onVie
   const [typeFilter, setTypeFilter] = useState('todos');
   const [sizeFilter, setSizeFilter] = useState('todos');
   const { sortCol, sortDir, toggle } = useSort('created_at', 'desc');
-  const updateStatus = async (id: string, status: string) => {
+  const locked=useContext(Referrals).f.isPaid;
+ const updateStatus = async (id: string, status: string) => {
+ if(locked(id))return showNotice('Orçamento com comissão paga.');
     const offer=()=>{const b=budgets.find(x=>x.id===id);if(b&&status==='aprovado')schedule.ask({...b,status});else showNotice('Status atualizado.');};
     if (demoMode) { await demoUpdateBudgetStatus(id, status); offer(); return; }
     const { error } = await supabase.from('budgets').update({ status }).eq('id', id);
@@ -635,7 +640,7 @@ function SettingsPage({ days,saveDays, kits, onOpenCatalog, onEditCatalogItem, o
   const [tab, setTab] = useState('perfil'); const [profile, setProfile] = useState({ full_name: '', phone: '', instagram: '' });
   useEffect(() => { if (!demoMode) supabase.from('profiles').select('full_name,phone,instagram').maybeSingle().then(({ data }) => { if (data) setProfile(data); }); }, [demoMode]);
   async function saveProfile(event: FormEvent) { event.preventDefault(); if (demoMode) { showNotice('Perfil atualizado (demonstração).'); return; } const user = (await supabase.auth.getUser()).data.user; if (!user) return; const { error } = await supabase.from('profiles').upsert({ id: user.id, ...profile }); if (!error) showNotice('Perfil atualizado.'); }
-  return <><PageIntro eyebrow="Preferências" title="Configurações" description="Personalize seus cadastros e deixe o sistema com a sua cara." /><div className="settings-layout"><aside className="settings-nav">{[['perfil', <UserRound size={17} />, 'Meu perfil'], ['prazos', <FileText size={17} />, 'Orçamentos'], ['categorias', <BarChart3 size={17} />, 'Categorias'], ['escadas', <Hammer size={17} />, 'Tipos de escada'], ['materiais', <Building2 size={17} />, 'Materiais'], ['medidas', <SlidersHorizontal size={17} />, 'Tamanhos'], ['senha', <ShieldCheck size={17} />, 'Segurança']].map(([key, icon, label]) => <button key={String(key)} className={tab === key ? 'active' : ''} onClick={() => setTab(String(key))}>{icon}<span>{label}</span></button>)}</aside><section className="surface-panel settings-content">{tab === 'prazos' && <Preferences days={days} save={saveDays}/>}{tab === 'perfil' && <form onSubmit={saveProfile}><SectionHeading title="Meu perfil" text="Essas informações aparecem nos seus documentos." /><div className="form-grid"><label>Nome completo<input value={profile.full_name} onChange={(event) => setProfile({ ...profile, full_name: event.target.value })} placeholder="Seu nome" /></label><label>Telefone<input value={profile.phone} onChange={(event) => setProfile({ ...profile, phone: event.target.value })} placeholder="(00) 00000-0000" /></label><label>Instagram<input value={profile.instagram} onChange={(event) => setProfile({ ...profile, instagram: event.target.value })} placeholder="@seuinstagram" /></label></div><button className="primary-button">Salvar perfil</button></form>}{tab === 'categorias' && <Groups f={ledger}/>}{tab === 'escadas' && <CatalogManager kind="stair_types" onOpen={onOpenCatalog} onEdit={onEditCatalogItem} onDelete={onDeleteCatalogItem} items={stairTypes} />}{tab === 'materiais' && <KitManager kits={kits} materials={materials} stairTypes={stairTypes} sizes={sizes}><CatalogManager kind="materials" onOpen={onOpenCatalog} onEdit={onEditCatalogItem} onDelete={onDeleteCatalogItem} items={materials} /></KitManager>}{tab === 'medidas' && <CatalogManager kind="stair_sizes" onOpen={onOpenCatalog} onEdit={onEditCatalogItem} onDelete={onDeleteCatalogItem} items={sizes} />}{tab === 'senha' && <PasswordForm showNotice={showNotice} demoMode={demoMode} />}</section></div></>;
+  return <><PageIntro eyebrow="Preferências" title="Configurações" description="Personalize seus cadastros e deixe o sistema com a sua cara." /><div className="settings-layout"><aside className="settings-nav">{[['perfil', <UserRound size={17} />, 'Meu perfil'], ['prazos', <FileText size={17} />, 'Orçamentos'], ['indicadores',<Users size={17}/>,'Indicadores e parceiros'], ['categorias', <BarChart3 size={17} />, 'Categorias'], ['escadas', <Hammer size={17} />, 'Tipos de escada'], ['materiais', <Building2 size={17} />, 'Materiais'], ['medidas', <SlidersHorizontal size={17} />, 'Tamanhos'], ['senha', <ShieldCheck size={17} />, 'Segurança']].map(([key, icon, label]) => <button key={String(key)} className={tab === key ? 'active' : ''} onClick={() => setTab(String(key))}>{icon}<span>{label}</span></button>)}</aside><section className="surface-panel settings-content">{tab==='indicadores'&&<Partners/>}{tab === 'prazos' && <Preferences days={days} save={saveDays}/>}{tab === 'perfil' && <form onSubmit={saveProfile}><SectionHeading title="Meu perfil" text="Essas informações aparecem nos seus documentos." /><div className="form-grid"><label>Nome completo<input value={profile.full_name} onChange={(event) => setProfile({ ...profile, full_name: event.target.value })} placeholder="Seu nome" /></label><label>Telefone<input value={profile.phone} onChange={(event) => setProfile({ ...profile, phone: event.target.value })} placeholder="(00) 00000-0000" /></label><label>Instagram<input value={profile.instagram} onChange={(event) => setProfile({ ...profile, instagram: event.target.value })} placeholder="@seuinstagram" /></label></div><button className="primary-button">Salvar perfil</button></form>}{tab === 'categorias' && <Groups f={ledger}/>}{tab === 'escadas' && <CatalogManager kind="stair_types" onOpen={onOpenCatalog} onEdit={onEditCatalogItem} onDelete={onDeleteCatalogItem} items={stairTypes} />}{tab === 'materiais' && <KitManager kits={kits} materials={materials} stairTypes={stairTypes} sizes={sizes}><CatalogManager kind="materials" onOpen={onOpenCatalog} onEdit={onEditCatalogItem} onDelete={onDeleteCatalogItem} items={materials} /></KitManager>}{tab === 'medidas' && <CatalogManager kind="stair_sizes" onOpen={onOpenCatalog} onEdit={onEditCatalogItem} onDelete={onDeleteCatalogItem} items={sizes} />}{tab === 'senha' && <PasswordForm showNotice={showNotice} demoMode={demoMode} />}</section></div></>;
 }
 function CatalogManager({ kind, onOpen, onEdit, onDelete, items }: { kind: CatalogKind; onOpen: (kind: CatalogKind) => void; onEdit: (kind: CatalogKind, item: CatalogItem) => void; onDelete: (kind: CatalogKind, id: string) => void; items: CatalogItem[] }) {
   const titles: Record<CatalogKind, [string, string]> = { financial_categories: ['Categorias', 'Receitas, despesas e subcategorias'], stair_types: ['Tipos de escada', 'Cadastre os modelos que sua empresa fabrica'], materials: ['Materiais', 'Itens que podem compor um orçamento'], stair_sizes: ['Tamanhos de escada', 'Medidas prontas para agilizar sua proposta'] };
@@ -909,8 +914,8 @@ function BudgetCustomer({ budgets,clients, value, choose}: { budgets:Budget[];cl
   </section>;
 }
 
-function BudgetModal({ origin,days,budgets, kits, editing, clients, stairTypes, sizes, materials, onClose, onSaved, demoMode, demoSave, demoUpdate }: { origin:Visit|null; days:number; budgets:Budget[]; kits: KitStore; editing: Budget | null; clients: Client[]; stairTypes: CatalogItem[]; sizes: CatalogItem[]; materials: CatalogItem[]; onClose: () => void; onSaved: () => void; demoMode: boolean; demoSave: (data: Terms & { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => Promise<void>; demoUpdate: (id: string, data: Terms & { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => Promise<void> }) {
-  const [clientId, setClientId] = useState(editing?.client_id ?? origin?.client_id ?? ''); const [typeId, setTypeId] = useState(editing?.stair_type_id ?? ''); const [sizeId, setSizeId] = useState(editing?.stair_size_id ?? ''); const [total, setTotal] = useState(editing ? String(editing.total) : ''); const [lines, setLines] = useState<BudgetLine[]>(editing?.budget_items ?? []); const [saving, setSaving] = useState(false);
+function BudgetModal({ origin,days,budgets, kits, editing, clients, stairTypes, sizes, materials, onClose, onSaved, demoMode, demoSave, demoUpdate }: { origin:Visit|null; days:number; budgets:Budget[]; kits: KitStore; editing: Budget | null; clients: Client[]; stairTypes: CatalogItem[]; sizes: CatalogItem[]; materials: CatalogItem[]; onClose: () => void; onSaved: () => void; demoMode: boolean; demoSave: (data: Terms & Referral & { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => Promise<void>; demoUpdate: (id: string, data: Terms & Referral & { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => Promise<void> }) {
+  const [referral,refer]=useState(initial(editing));const paid=usePaid(editing?.id);const [clientId, setClientId] = useState(editing?.client_id ?? origin?.client_id ?? ''); const [typeId, setTypeId] = useState(editing?.stair_type_id ?? ''); const [sizeId, setSizeId] = useState(editing?.stair_size_id ?? ''); const [total, setTotal] = useState(editing ? String(editing.total) : ''); const [lines, setLines] = useState<BudgetLine[]>(editing?.budget_items ?? []); const [saving, setSaving] = useState(false);
   const addLine = () => setLines([...lines, { material_id: materials[0]?.id ?? '', material_name: materials[0]?.name ?? '', quantity: 1, unit_price: 0 }]);
   const updateLine = (index: number, field: keyof BudgetLine, value: string) => setLines(lines.map((line, itemIndex) => itemIndex === index ? { ...line, [field]: field === 'quantity' || field === 'unit_price' ? Number(value) : value, ...(field === 'material_id' ? { default_quantity: undefined, material_unit: undefined, material_description: undefined, material_name: materials.find((material) => material.id === value)?.name ?? '' } : {}) } : line));
   const [validity,setValidity]=useState(String(editing?.validity_days??days));
@@ -957,7 +962,9 @@ function BudgetModal({ origin,days,budgets, kits, editing, clients, stairTypes, 
     event.preventDefault();
     if (!clientId || saving || !valid || (!same && loading)) return;
     setSaving(true); setFailure('');
-    const data = {validity_days:+validity,same_address:same,job_address:site,client_id:clientId,stair_type_id:typeId||null,stair_size_id:sizeId||null,total:Number(total)||0,
+    if(referral.partner_id&&referral.fixed&&referral.rate>Number(total)){setSaving(false);setFailure('Comissão superior ao orçamento.');return}
+ if(paid&&(Number(total)!==editing?.total||clientId!==editing.client_id)){setSaving(false);setFailure('Comissão paga. Cliente e valor estão protegidos.');return}
+ const data = {...referral,validity_days:+validity,same_address:same,job_address:site,client_id:clientId,stair_type_id:typeId||null,stair_size_id:sizeId||null,total:Number(total)||0,
       lines:lines.map(l=>{
         const mat=materials.find(m=>m.id===l.material_id);
         return {...l,material_unit:l.material_unit??mat?.unit??'un',material_description:l.material_description??mat?.description??''};
@@ -967,7 +974,7 @@ function BudgetModal({ origin,days,budgets, kits, editing, clients, stairTypes, 
         if (editing) await demoUpdate(editing.id,data);
         else await demoSave(data);
       } else {
-        const {error}=await supabase.rpc('save_budget_composition',{payload:{...data,id:editing?.id??null}});
+        const {error}=await supabase.rpc('save_referred_budget',{payload:{...data,id:editing?.id??null}});
         if(error) throw error;
       }
       onSaved();
@@ -975,7 +982,7 @@ function BudgetModal({ origin,days,budgets, kits, editing, clients, stairTypes, 
     finally { setSaving(false); }
   }
   return <ModalShell title={editing ? 'Editar orçamento' : 'Novo orçamento'} subtitle="Monte uma proposta clara e completa para o seu cliente." onClose={onClose}><form className="quote-form" onSubmit={submit}>
-    <BudgetCustomer budgets={budgets} clients={clients} value={clientId} choose={setClientId}/>
+    <BudgetCustomer budgets={budgets} clients={clients} value={clientId} choose={setClientId}/><ReferralFields id={editing?.id} value={referral} set={refer} total={Number(total)||0}/>
     <div className="quote-title"><span>02</span> Endereço da obra</div>
     <label className="site-switch"><input type="checkbox" checked={same} onChange={e=>{setSame(e.target.checked);setRefresh(true);}}/>Usar o endereço do cliente</label>
     {same ? customer && <div className="quote-address">{addressOf(site)||'Endereço não informado'}
