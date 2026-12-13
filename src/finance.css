@@ -61,3 +61,4 @@ body:has(.fin-print){page:ledger}
 .fin th svg{display:none}.fin th:first-child{width:13%;min-width:0;position:static}.fin .fin-indent th{padding-left:6px}.fin-box{padding:4px;border:none}.fin tr{break-inside:avoid}
 }
 @media print{.fin th,.fin td,.fin thead th,.fin th button{padding:3px 1px}.fin .fin-kpis>div{padding:6px}.fin .fin-kpis strong{margin:2px 0}}
+.fin-bars{min-width:0}.fin-bars button{min-width:max-content}.fin-bars b{display:block;font-size:11px;font-variant-numeric:tabular-nums;margin-top:5px}

@@ -172,7 +172,7 @@ function Matrix({rows,f,cols,dre=false}:{dre?:boolean}&Report){
     {!rows.length&&<p>Sem lançamentos para os filtros selecionados.</p>}
   </section>;
 }
-function Charts({rows,f,cols,previous,year}:Report&{previous:Entry[];year:string}){
+function Charts({rows,f,cols,year}:Report&{year:string}){
   const [focus,select]=useState(cols[0]);
   const data=cols.map(i=>{
     const part=rows.filter(t=>period(t)===i);
@@ -181,16 +181,11 @@ function Charts({rows,f,cols,previous,year}:Report&{previous:Entry[];year:string
   const max=Math.max(1,...data.flatMap(m=>[m.receita,m.despesa]));
   const chosen=data.find(m=>m.i===focus)||data[0];
   return <><section className="fin-box">
-    <div className="fin-head"><h2>Receitas e despesas · {year}</h2><span className="fin-legend"><b className="plus">● Receitas</b>　<b className="minus">● Despesas</b></span></div>
+    <div className="fin-head"><h2>Receitas e despesas (R$) · {year}</h2><span className="fin-legend"><b className="plus">● Receitas</b>　<b className="minus">● Despesas</b></span></div>
     <div className="fin-scroll"><div className="fin-bars">{data.map(m=><button key={m.i} aria-pressed={m===chosen} onClick={()=>select(m.i)} title={monthNames[m.i]+' · '+fmt(m.receita)+' / '+fmt(m.despesa)}>
-      <span>{kinds.map(k=><i key={k} style={{height:(m[k]/max*100)+'%',background:k==='receita'?'#088264':'#d74a4f'}}/>)}</span>{monthNames[m.i].slice(0,3)}</button>)}</div></div>
+      <span>{kinds.map(k=><i key={k} style={{height:(m[k]/max*100)+'%',background:k==='receita'?'#088264':'#d74a4f'}}/>)}</span>{monthNames[m.i].slice(0,3)}{kinds.map(k=><b key={k} className={k==='receita'?'plus':'minus'}>{(m[k]/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}</b>)}</button>)}</div></div>
     <div className="fin-head fin-read"><strong>{monthNames[chosen.i]}</strong><span className="plus">Receitas {fmt(chosen.receita)}</span><span className="minus">Despesas {fmt(chosen.despesa)}</span><strong>Saldo {fmt(chosen.balance)}</strong></div>
-    </section><section className="fin-box"><h2>Mesmo período do ano anterior</h2>
-      <div className="fin-scroll"><table><thead><tr><th>Indicador</th><th>{+year-1}</th><th>{year}</th><th>Variação em R$</th></tr></thead>
-      <tbody>{[...kinds,undefined].map(k=>{
-        const now=sum(rows,k),before=sum(previous,k);
-        return <tr key={k||'saldo'}><th>{k?label(k):'Saldo'}</th><td>{previous.length?fmt(before):'–'}</td><td>{fmt(now)}</td><td>{previous.length?fmt(now-before):'–'}</td></tr>;
-      })}</tbody></table></div></section>
+    </section>
     <div className="fin-split">{kinds.map(k=>{
       const set=rows.filter(t=>t.kind===k);
       const rank=Array.from(new Set(set.map(t=>t.category_id))).map(id=>({id,value:sum(set.filter(x=>x.category_id===id),k)})).sort((a,b)=>b.value-a.value);
@@ -222,7 +217,6 @@ export function Finance({f,demo}:{f:Ledger;demo:boolean}){
   const matches=(t:Entry)=>dre?t.settled&&include(t):basis==='all'||(basis==='done'?t.settled:!t.settled);
   const within=filtered.filter(t=>t.occurred_on.startsWith(year));
   const rows=within.filter(matches);
-  const prev=filtered.filter(t=>t.occurred_on.startsWith(String(+year-1))&&matches(t));
   const excluded=within.filter(t=>t.settled&&!include(t));
   const labelGroup=(t:Entry)=>groupName(f.groups,t.category_id);
   const ordered=[...rows].sort((a,b)=>(asc?1:-1)*(sort==='Valor'?a.amount-b.amount:sort==='Grupo'?labelGroup(a).localeCompare(labelGroup(b)):sort==='Descrição'?a.description.localeCompare(b.description):a.occurred_on.localeCompare(b.occurred_on)));
@@ -258,7 +252,7 @@ export function Finance({f,demo}:{f:Ledger;demo:boolean}){
     </section>
     <div className="fin-print">Escadas Gomes · {month?monthNames[+month]+' ':''}{year} · {kind||'Receitas e despesas'} {group&&' · '+groupName(f.groups,group)} {sub&&' · '+subName(f.subs,sub)} {search&&' · '+search}</div>
     <div className="fin-kpis">{[['Receitas',sum(rows,'receita')],['Despesas',-sum(rows,'despesa')],[dre?'Resultado gerencial':basis==='done'?'Saldo realizado':basis==='all'?'Saldo projetado':'Saldo pendente',amount]].map(([name,value],i)=><div key={name}><span>{i===0?<ArrowUpRight/>:i===1?<ArrowDownRight/>:null}{name}</span><strong className={sign(+value)}>{fmt(+value)}</strong></div>)}</div>
-    {tab==='Visão gerencial'?<Charts rows={rows} cols={cols} previous={prev} year={year} f={f}/>:<Matrix rows={rows} cols={cols} dre={dre} f={f}/>}
+    {tab==='Visão gerencial'?<Charts rows={rows} cols={cols} year={year} f={f}/>:<Matrix rows={rows} cols={cols} dre={dre} f={f}/>}
     {dre&&<p className="fin-note">Excluídos da DRE por grupo · {excluded.length} movimentações · efeito no caixa {fmt(sum(excluded))}. Lançamentos sem grupo entram no resultado até serem classificados.</p>}
     {tab==='Visão mensal'&&<section className="fin-box"><div className="fin-head"><h2>Transações detalhadas</h2><span>{rows.length} movimentações</span></div>
     {!rows.length&&<p>Sem movimentações neste período.</p>}
