@@ -1117,7 +1117,7 @@ const months = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','A
 type Visit = {
   id:string; kind:number; status:number; client_id:string|null; budget_id:string|null;
   first_day:string; last_day:string; starts:string; ends:string; all_day:boolean;
-  site:Site; notes:string; reminder:number;
+  site:Site & {use_customer?:boolean}; notes:string; reminder:number;
 };
 function newVisit(day:string):Visit {
   return {id:'',kind:0,status:0,client_id:null,budget_id:null,first_day:day,last_day:day,
@@ -1298,7 +1298,11 @@ function duringMonth(a:string,b:string){return a.slice(0,7)===b.slice(0,7);}
 function VisitForm({s,initial}:{s:Schedule;initial:Visit}) {
   const [e,set]=useState(initial);
   const [custom,setCustom]=useState(![0,60,1440,2880].includes(initial.reminder));
-  const [form,setForm]=useState(siteOf(initial.site));
+  const originalClient=s.client(initial);
+  const matchesCustomer=(site:Site,c?:Client)=>!!c?.street?.trim() && addressOf(site)===addressOf(c);
+  const [same,setSame]=useState(()=>initial.kind!==5 && initial.site.use_customer!==false
+    && matchesCustomer(initial.site,originalClient) && (initial.id!=='' || s.quote(initial)?.same_address!==false));
+  const [form,setForm]=useState(()=>same ? siteOf(s.quote(initial)?.job_address) : siteOf(initial.site));
   const {change,lookup,notice,loading,cepInput,numberInput}=usePostal(form,setForm);
   const patch=(data:Partial<Visit>)=>{s.report('');set({...e,...data});};
   const close=()=>{if(!s.busy)s.edit(null);};
@@ -1309,21 +1313,24 @@ function VisitForm({s,initial}:{s:Schedule;initial:Visit}) {
     const b=s.budgets.find(x=>x.id===id);
     const cid=b?.client_id??e.client_id;
     patch({budget_id:b?.id??null,client_id:cid});
-    setForm(siteOf(b?.job_address??s.clients.find(c=>c.id===cid)));
+    const target=s.clients.find(c=>c.id===cid);
+    const address=siteOf(b?.job_address??target);
+    setSame(b?.same_address!==false && matchesCustomer(address,target));
+    setForm(siteOf(b?.job_address));
   }
   return <ModalShell title={e.id?'Editar agendamento':'Novo agendamento'} subtitle="Escadas Gomes · Agenda única em horário de Brasília" onClose={close}>
     <form className="ag-form" onSubmit={event=>{
       event.preventDefault();
       if(!e.client_id&&e.kind!==5){s.report('Selecione o cliente.');return;}
       const moved=e.id && (initial.first_day!==e.first_day||initial.last_day!==e.last_day||startTime(initial)!==startTime(e)||endTime(initial)!==endTime(e));
-      void s.save({...e,site:form,status:moved && e.status===initial.status && activeVisit(e)?4:e.status});
+      void s.save({...e,site:{...siteOf(same?customer:form),use_customer:same},status:moved && e.status===initial.status && activeVisit(e)?4:e.status});
     }}>
       <div className="form-grid">
-        <label>Compromisso<select disabled={loading} value={e.kind} onChange={ev=>(()=>{const kind=+ev.target.value;patch(kind===5?{kind,client_id:null,budget_id:null}:{kind});if(kind===5)setForm(siteOf());})()}>{kinds.map((k,i)=><option key={k} value={i}>{k}</option>)}</select></label>
+        <label>Compromisso<select disabled={loading} value={e.kind} onChange={ev=>(()=>{const kind=+ev.target.value;patch(kind===5?{kind,client_id:null,budget_id:null}:{kind});if(kind===5){setSame(false);setForm(siteOf());}})()}>{kinds.map((k,i)=><option key={k} value={i}>{k}</option>)}</select></label>
         <label>Status<select value={e.status} onChange={ev=>patch({status:+ev.target.value})}>{states.map((k,i)=><option key={k} value={i}>{k}</option>)}</select></label>
       </div>
       {e.kind!==5&&<><BudgetCustomer budgets={s.budgets} clients={s.clients} value={e.client_id||''} choose={id=>{
-        if(e.client_id!==id){if(loading){s.report('Aguarde a busca do CEP antes de trocar de cliente.');return;}patch({client_id:id,budget_id:null});setForm(siteOf(s.clients.find(c=>c.id===id)));}
+        if(e.client_id!==id){if(loading){s.report('Aguarde a busca do CEP antes de trocar de cliente.');return;}patch({client_id:id,budget_id:null});setSame(!!s.clients.find(c=>c.id===id)?.street?.trim());setForm(siteOf());}
       }}/>
       <label>Orçamento vinculado (opcional)<select value={e.budget_id||''} disabled={loading} onChange={ev=>link(ev.target.value)}>
         <option value="">Sem vínculo</option>{choices.map(b=><option key={b.id} value={b.id}>#{quoteCode(b.quote_number)} · {clientName(b)} · {b.status}</option>)}
@@ -1344,7 +1351,15 @@ function VisitForm({s,initial}:{s:Schedule;initial:Visit}) {
         </select></label>
         {custom&&<label>Minutos antes<input type="number" required min="1" max="525600" value={e.reminder||''} onChange={ev=>patch({reminder:+ev.target.value})}/></label>}
       </div>
-      <details open={!!form.street||e.kind!==5}><summary>Endereço do compromisso</summary>
+      <section className="visit-site">
+        <h3>Endereço do compromisso</h3>
+        {e.kind!==5 && <label className="site-switch">
+          <input type="checkbox" disabled={loading||!customer?.street?.trim()} checked={same} onChange={ev=>setSame(ev.target.checked)}/>
+          Usar o endereço do cliente
+        </label>}
+        {customer&&!customer.street?.trim()&&<small>O cadastro não tem rua. Informe o endereço abaixo.</small>}
+        {same ? <p>{addressOf(customer)}</p> : <>
+        {linked?.job_address && <button type="button" disabled={loading} className="text-button" onClick={()=>setForm(siteOf(linked.job_address))}>Usar endereço do orçamento</button>}
         <div className="form-grid client-fields">
         <label>CEP
           <input inputMode="numeric" ref={cepInput} autoComplete="postal-code" placeholder="00000-000"
@@ -1360,7 +1375,7 @@ function VisitForm({s,initial}:{s:Schedule;initial:Visit}) {
         <label>Estado<input value={form.state} onChange={(event) => change('state', event.target.value)} placeholder="UF" /></label>
 
         </div>
-      </details>
+      </>}</section>
       <label>Observações<textarea rows={3} required={e.kind===5} value={e.notes} onChange={ev=>patch({notes:ev.target.value})} placeholder="Detalhes para a visita ou execução"/></label>
       {s.error&&<p role="alert">{s.error}</p>}
       <div className="modal-actions"><button type="button" className="outline-button" disabled={s.busy} onClick={close}>Cancelar</button>
@@ -1386,7 +1401,7 @@ function ScheduleOverlay({s,see,create}:{s:Schedule;see:(b:Budget)=>void;create:
     {c&&<PersonTags client={c} budgets={s.budgets}/>}
     <p>{states[e.status]}{late(e,s.now)?' · Atrasado':''}</p>
     <section><small>Período</small><strong>{visitDates(e)}</strong><p>{visitTime(e)} · Escadas Gomes</p></section>
-    <section><small>Local e contato</small><strong>{address||'Endereço não informado'}</strong><p>{c?.phone}</p>
+    <section><small>Local e contato{e.site.use_customer?' · Endereço do cliente':''}</small><strong>{address||'Endereço não informado'}</strong><p>{c?.phone}</p>
     <div className="kit-actions">
     {address&&<a className="outline-button small" target="_blank" rel="noreferrer" href={'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(address)}>Google Maps</a>}
     {phone.length>=10&&<a className="outline-button small" target="_blank" rel="noreferrer" href={'https://wa.me/'+(phone.length>11?'':'55')+phone+'?text='+encodeURIComponent(msg)}>WhatsApp</a>}</div></section>

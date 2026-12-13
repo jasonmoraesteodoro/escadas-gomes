@@ -206,3 +206,9 @@ th.sort-active .sort-btn{color:var(--red)}
 .ag-list strong{display:block}
 .ag-overlay .kit-actions .text-button{margin-right:auto}
 @media(max-width:650px){.ag-month .ag-item{height:10px}.mobile-nav button span{letter-spacing:-.2px}.ag-count button{padding:9px}.ag-panel .ag-row h2{font-size:14px}.ag-panel .ag-row{gap:4px}.ag-form input[type=date],.ag-form input[type=time]{min-width:0}}
+
+.visit-site{display:grid;gap:13px;padding:16px;background:#fcfaf9;border:1px solid #ece4df;border-radius:12px;grid-template-columns:minmax(0,1fr)}
+.visit-site h3{font-size:15px}
+.visit-site p,.visit-site small{font-size:13px;line-height:1.5;color:#625754;overflow-wrap:anywhere}
+.visit-site .site-switch{cursor:pointer}
+.visit-site .site-switch input{flex:none}
