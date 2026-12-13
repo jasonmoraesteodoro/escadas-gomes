@@ -25,7 +25,15 @@ const sizeLabel = (budget: Budget) => budget.stair_sizes?.[0]?.label ?? 'Medida 
 const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"'`=/]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '`': '&#96;', '=': '&#61;', '/': '&#47;' }[char] ?? char));
 const uid = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `id-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 const maskCPF = (raw: string) => { const d = raw.replace(/\D/g, '').slice(0, 11); return d.replace(/(\d{3})(\d{3})(\d{3})(\d{1,2})/, '$1.$2.$3-$4').replace(/(\d{3})(\d{3})(\d{3})/, '$1.$2.$3').replace(/(\d{3})(\d{3})/, '$1.$2').replace(/(\d{3})/, '$1'); };
-const maskPhone = (raw: string) => { const d = raw.replace(/\D/g, '').slice(0, 11); if (d.length <= 10) return d.replace(/(\d{2})(\d{4})(\d{0,4})/, '($1) $2-$3').replace(/(\d{2})(\d{0,4})/, '($1) $2').replace(/(\d{2})/, '($1)'); return d.replace(/(\d{2})(\d{5})(\d{0,4})/, '($1) $2-$3').replace(/(\d{2})(\d{0,5})/, '($1) $2').replace(/(\d{2})/, '($1)'); };
+const maskPhone = (raw: string) => {
+  const digits = raw.replace(/\D/g, '');
+  const phone = (/^55\d{10,11}$/.test(digits) ? digits.slice(2) : digits).slice(0, 11);
+  if (phone.length <= 2) return phone;
+  const subscriber = phone.slice(2);
+  const split = phone.length === 11 ? 5 : 4;
+  const tail = subscriber.length > split ? '-' + subscriber.slice(split) : '';
+  return '(' + phone.slice(0, 2) + ') ' + subscriber.slice(0, split) + tail;
+};
 const calcAge = (birthDate: string | null | undefined) => { if (!birthDate) return null; const birth = new Date(birthDate + 'T12:00:00'); if (isNaN(birth.getTime())) return null; const now = new Date(); let age = now.getFullYear() - birth.getFullYear(); const m = now.getMonth() - birth.getMonth(); if (m < 0 || (m === 0 && now.getDate() < birth.getDate())) age--; return age >= 0 && age < 150 ? age : null; };
 const isBirthdayThisWeek = (birthDate: string | null | undefined) => { if (!birthDate) return false; const birth = new Date(birthDate + 'T12:00:00'); if (isNaN(birth.getTime())) return false; const now = new Date(); const thisYear = now.getFullYear(); let birthday = new Date(thisYear, birth.getMonth(), birth.getDate(), 12, 0, 0); if (birthday < new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0)) birthday = new Date(thisYear + 1, birth.getMonth(), birth.getDate(), 12, 0, 0); const diffDays = Math.floor((birthday.getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0).getTime()) / 86400000); return diffDays >= 0 && diffDays <= 7; };
 const daysUntilBirthday = (birthDate: string | null | undefined) => { if (!birthDate) return null; const birth = new Date(birthDate + 'T12:00:00'); if (isNaN(birth.getTime())) return null; const now = new Date(); let birthday = new Date(now.getFullYear(), birth.getMonth(), birth.getDate(), 12, 0, 0); if (birthday < new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0)) birthday = new Date(now.getFullYear() + 1, birth.getMonth(), birth.getDate(), 12, 0, 0); return Math.floor((birthday.getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0).getTime()) / 86400000); };
@@ -466,7 +474,7 @@ function PasswordForm({ showNotice, demoMode }: { showNotice: (text: string) => 
 function SectionHeading({ title, text }: { title: string; text: string }) { return <div className="section-heading"><h2>{title}</h2><p>{text}</p></div>; }
 
 function ClientModal({ editing, onClose, onSaved, demoMode, demoSave, demoUpdate }: { editing: Client | null; onClose: () => void; onSaved: () => void; demoMode: boolean; demoSave: (data: Record<string, string>) => Promise<void>; demoUpdate: (id: string, data: Record<string, string>) => Promise<void> }) {
-  const [form, setForm] = useState({ person_type: editing?.person_type ?? 'fisica', name: editing?.name ?? '', rg: editing?.rg ?? '', cpf_cnpj: editing?.cpf_cnpj ?? '', sex: (editing?.sex ?? '') as Sex, phone: editing?.phone ?? '', birth_date: editing?.birth_date ?? '', street: editing?.street ?? '', number: editing?.number ?? '', neighborhood: editing?.neighborhood ?? '', city: editing?.city ?? '', state: editing?.state ?? '', postal_code: editing?.postal_code ?? '' });
+  const [form, setForm] = useState({ person_type: editing?.person_type ?? 'fisica', name: editing?.name ?? '', rg: editing?.rg ?? '', cpf_cnpj: editing?.cpf_cnpj ?? '', sex: (editing?.sex ?? '') as Sex, phone: maskPhone(editing?.phone ?? ''), birth_date: editing?.birth_date ?? '', street: editing?.street ?? '', number: editing?.number ?? '', neighborhood: editing?.neighborhood ?? '', city: editing?.city ?? '', state: editing?.state ?? '', postal_code: editing?.postal_code ?? '' });
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
@@ -502,6 +510,7 @@ function ClientModal({ editing, onClose, onSaved, demoMode, demoSave, demoUpdate
     setNotice('Buscando endereço…');
     let missing = 0;
     let partial: {street:string; neighborhood:string; city:string; state:string} | undefined;
+    const local = (window as Window & { demoPostalCodes?: Record<string, string[]> }).demoPostalCodes?.[digits];
     const sources = [
       `https://viacep.com.br/ws/${digits}/json/`,
       `https://brasilapi.com.br/api/cep/v1/${digits}`,
@@ -511,7 +520,7 @@ function ClientModal({ editing, onClose, onSaved, demoMode, demoSave, demoUpdate
       const attempt = new AbortController();
       const stop = () => attempt.abort();
       controller.signal.addEventListener('abort', stop);
-      const timer = window.setTimeout(stop, 3500);
+      const timer = window.setTimeout(stop, local ? 1600 : 3500);
       try {
         const response = await fetch(url, { signal: attempt.signal, referrerPolicy: 'no-referrer' });
         if (response.status === 404) { missing++; continue; }
@@ -537,7 +546,10 @@ function ClientModal({ editing, onClose, onSaved, demoMode, demoSave, demoUpdate
     }
     if (controller.signal.aborted) return;
     setLoading(false);
-    const result = partial;
+    const offline = !partial && missing < 2 && local;
+    const result = partial || (offline ? {
+      street: offline[0], neighborhood: offline[1], city: offline[2], state: 'MG',
+    } : undefined);
     if (!result) {
       setNotice(missing >= 2 ? 'CEP não encontrado. Confira os números ou preencha manualmente.'
         : 'Falha na consulta. Tente novamente ou preencha o endereço manualmente.');
@@ -545,7 +557,7 @@ function ClientModal({ editing, onClose, onSaved, demoMode, demoSave, demoUpdate
     }
     autoAddress.current = true;
     setForm(current => ({ ...current, ...result }));
-    setNotice(result.street && result.neighborhood ? 'Confira o endereço encontrado.' : 'Endereço parcial. Complete os campos em branco.');
+    setNotice(offline ? 'Base local de 2012. Confirme o endereço antes de salvar.' : result.street && result.neighborhood ? 'Confira o endereço encontrado.' : 'Endereço parcial. Complete os campos em branco.');
     if (result.street && document.activeElement === input) numberInput.current?.focus();
   }
 
