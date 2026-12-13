@@ -104,3 +104,26 @@ th.sort-active .sort-btn{color:var(--red)}
 .kit-line button{align-self:end;margin-bottom:4px}
 .modal-card [role=alert],.kits [role=alert]{color:#b42318}
 @media(max-width:580px){.kit-line{gap:6px;grid-template-columns:minmax(0,1fr) 86px 32px}.budget-kit{grid-template-columns:1fr 1fr 36px}.budget-kit label:first-child{grid-column:1/-1}.kit-tabs{gap:0}.kit-tabs button{font-size:12px}}
+
+.modal-backdrop:has(.quote-customer){align-items:flex-start;padding-top:clamp(12px,4vh,40px)}
+.modal-card:has(.quote-customer){width:min(760px,100%);max-height:92dvh;overflow-anchor:none}
+.modal-card .quote-form{grid-template-columns:minmax(0,1fr);gap:14px}
+.quote-title{display:flex;gap:10px;align-items:center;font-weight:700;font-size:15px}
+.quote-title>span{color:#a51c26;background:#fff0ef;border-radius:8px;font-size:12px;padding:5px 7px}
+.quote-search{display:flex;align-items:center;gap:10px;border:1px solid #dedbd8;border-radius:10px;padding:0 13px;margin-top:10px;color:#756e6e}
+.quote-search:focus-within{border-color:#af252d;box-shadow:0 0 0 3px #b4232b12}
+.modal-card .quote-search input{border:none;box-shadow:none;flex:1;min-width:0;padding:0;height:46px;outline:none}
+.quote-search button{background:none;border:0;padding:6px}
+.quote-results{height:clamp(140px,26vh,230px);overflow:auto;border:1px solid #e6dfdb;border-radius:10px;padding:5px;margin-top:6px;overscroll-behavior:contain}
+.quote-results button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:white;border:0;padding:10px;border-radius:7px;font-size:14px;overflow-wrap:anywhere}
+.quote-results button:hover,.quote-results button[aria-selected=true]{background:#fff3f2;color:#92212a}
+.quote-results p,.quote-results small,.quote-person small,.quote-location{display:block;color:#70686a;font-size:12px;margin-top:3px;line-height:1.5}
+.quote-results p{padding:14px}
+.quote-person{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:15px 17px;border:1px solid #e8e0de;border-radius:12px;background:#fcfaf9;margin-top:10px;overflow-wrap:anywhere}
+.quote-address{grid-column:1/-1;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.quote-address b{display:block;color:#75676a;font-size:12px}
+.quote-form .kit-heading,.quote-form>.quote-title{margin:5px 0 0;border-top:1px solid #eee5e1;padding-top:18px}
+.quote-form .kit-line{margin:0}
+.quote-form .form-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.quote-form .form-grid :is(label,input,select){min-width:0;width:100%}
+@media(max-width:620px){.quote-form .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.quote-form .form-grid label:last-child{grid-column:1/-1}.quote-form .kit-actions{gap:5px}.quote-form .kit-actions button{padding:9px;font-size:12px}.quote-person{padding:12px}}

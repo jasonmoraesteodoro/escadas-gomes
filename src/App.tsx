@@ -97,7 +97,12 @@ function App() {
       supabase.from('financial_categories').select('id,name,kind').order('name'),
     ]);
     if (!clientResult.error) setClients(clientResult.data ?? []);
-    if (!budgetResult.error) setBudgets((budgetResult.data as Budget[]) ?? []);
+    if (!budgetResult.error) setBudgets((budgetResult.data ?? []).map(row => ({
+      ...row,
+      clients: Array.isArray(row.clients) ? row.clients : row.clients ? [row.clients] : [],
+      stair_types: Array.isArray(row.stair_types) ? row.stair_types : row.stair_types ? [row.stair_types] : [],
+      stair_sizes: Array.isArray(row.stair_sizes) ? row.stair_sizes : row.stair_sizes ? [row.stair_sizes] : [],
+    })) as Budget[]);
     if (!typeResult.error) setStairTypes(typeResult.data ?? []);
     if (!sizeResult.error) setSizes(sizeResult.data ?? []);
     if (!materialResult.error) setMaterials(materialResult.data ?? []);
@@ -412,16 +417,17 @@ function BudgetsPage({ budgets, search, setSearch, onNew, onEdit, onView, onDele
     else if (sortCol === 'status') cmp = a.status.localeCompare(b.status);
     return sortDir === 'asc' ? cmp : -cmp;
   });
-  return <><PageIntro eyebrow="Propostas comerciais" title="Orçamentos" description="Crie propostas detalhadas e acompanhe cada oportunidade." action={<button className="primary-button" onClick={onNew}><Plus size={17} /> Novo orçamento</button>} /><div className="surface-panel"><FilterBar search={search} setSearch={setSearch} placeholder="Buscar por número, cliente, valor, tipo ou tamanho..."><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="filter-select"><option value="todos">Todos os status</option><option value="pendente">Pendente</option><option value="aprovado">Aprovado</option><option value="recusado">Recusado</option></select><select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} className="filter-select"><option value="todos">Todos os tipos</option>{stairTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}</select><select value={sizeFilter} onChange={(event) => setSizeFilter(event.target.value)} className="filter-select"><option value="todos">Todos os tamanhos</option>{sizes.map((size) => <option key={size.id} value={size.id}>{size.label}</option>)}</select></FilterBar><div className="table-wrap"><table className="budget-table-grid"><thead><tr><SortHeader label="Nº" column="number" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Cliente" column="client" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Tipo de escada" column="type" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Tamanho" column="size" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Data" column="created_at" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Valor" column="total" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Status" column="status" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><th>Ações</th></tr></thead><tbody>{sorted.map((budget) => <tr key={budget.id}><td><strong className="quote-cell">#{quoteCode(budget.quote_number)}</strong></td><td><strong>{clientName(budget)}</strong></td><td>{stairName(budget)}</td><td>{sizeLabel(budget)}</td><td className="muted-cell">{new Date(budget.created_at).toLocaleDateString('pt-BR')}</td><td><strong>{money(Number(budget.total))}</strong></td><td><select value={budget.status} onChange={(event) => void updateStatus(budget.id, event.target.value)} className="status-select"><option value="pendente">Pendente</option><option value="aprovado">Aprovado</option><option value="recusado">Recusado</option></select></td><td><div className="row-actions"><button className="icon-button" title="Visualizar" onClick={() => onView(budget)}><Eye size={16} /></button><button className="icon-button" title="Editar" onClick={() => onEdit(budget)}><Pencil size={16} /></button><button className="icon-button" title="Gerar PDF" onClick={() => printBudgetPDF(budget, clients, materials)}><Download size={16} /></button><button className="icon-button danger" title="Excluir" onClick={() => onDelete(budget.id)}><Trash2 size={16} /></button></div></td></tr>)}</tbody></table>{sorted.length === 0 && <EmptyState icon={<FileText />} title="Nenhum orçamento encontrado" text="Ajuste os filtros ou crie sua primeira proposta." />}</div></div></>;
+  return <><PageIntro eyebrow="Propostas comerciais" title="Orçamentos" description="Crie propostas detalhadas e acompanhe cada oportunidade." action={<button className="primary-button" onClick={onNew}><Plus size={17} /> Novo orçamento</button>} /><div className="surface-panel"><FilterBar search={search} setSearch={setSearch} placeholder="Buscar por número, cliente, valor, tipo ou tamanho..."><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="filter-select"><option value="todos">Todos os status</option><option value="pendente">Pendente</option><option value="aprovado">Aprovado</option><option value="recusado">Recusado</option></select><select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} className="filter-select"><option value="todos">Todos os tipos</option>{stairTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}</select><select value={sizeFilter} onChange={(event) => setSizeFilter(event.target.value)} className="filter-select"><option value="todos">Todos os tamanhos</option>{sizes.map((size) => <option key={size.id} value={size.id}>{size.label}</option>)}</select></FilterBar><div className="table-wrap"><table className="budget-table-grid"><thead><tr><SortHeader label="Nº" column="number" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Cliente" column="client" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Tipo de escada" column="type" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Tamanho" column="size" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Data" column="created_at" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Valor" column="total" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Status" column="status" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><th>Ações</th></tr></thead><tbody>{sorted.map((budget) => <tr key={budget.id}><td><strong className="quote-cell">#{quoteCode(budget.quote_number)}</strong></td><td><strong>{clientName(budget)}</strong><small className="quote-location">{clients.find(c=>c.id===budget.client_id)?.city}</small></td><td>{stairName(budget)}</td><td>{sizeLabel(budget)}</td><td className="muted-cell">{new Date(budget.created_at).toLocaleDateString('pt-BR')}</td><td><strong>{money(Number(budget.total))}</strong></td><td><select value={budget.status} onChange={(event) => void updateStatus(budget.id, event.target.value)} className="status-select"><option value="pendente">Pendente</option><option value="aprovado">Aprovado</option><option value="recusado">Recusado</option></select></td><td><div className="row-actions"><button className="icon-button" title="Visualizar" onClick={() => onView(budget)}><Eye size={16} /></button><button className="icon-button" title="Editar" onClick={() => onEdit(budget)}><Pencil size={16} /></button><button className="icon-button" title="Gerar PDF" onClick={() => printBudgetPDF(budget, clients, materials)}><Download size={16} /></button><button className="icon-button danger" title="Excluir" onClick={() => onDelete(budget.id)}><Trash2 size={16} /></button></div></td></tr>)}</tbody></table>{sorted.length === 0 && <EmptyState icon={<FileText />} title="Nenhum orçamento encontrado" text="Ajuste os filtros ou crie sua primeira proposta." />}</div></div></>;
 }
 function Status({ status }: { status: string }) { return <span className={`status ${status}`}><span />{status === 'aprovado' ? 'Aprovado' : status === 'recusado' ? 'Recusado' : 'Pendente'}</span>; }
 
 // ---- Budget PDF / Print ----
 function printBudgetPDF(budget: Budget, clients: Client[], materials: CatalogItem[]) {
-  const client = clients.find((c) => c.id === (budget as Record<string, unknown>).client_id as string | undefined);
+  const client = clients.find((c) => c.id === budget.client_id);
   const clientN = client?.name ?? clientName(budget);
-  const clientAddress = [client?.street, client?.number, client?.neighborhood, client?.city, client?.state, client?.postal_code].filter(Boolean).join(', ');
-  const clientDocument = client?.cpf_cnpj || client?.rg || '';
+  const clientAddress = addressOf(client);
+  const contact = [client?.cpf_cnpj && (client.person_type==='juridica'?'CNPJ ':'CPF ')+client.cpf_cnpj,
+    client?.rg && client.person_type==='fisica' && 'RG '+client.rg, client?.phone && 'Telefone '+client.phone].filter(Boolean).join('   ·   ');
   const docTitle = `${quoteCode(budget.quote_number)}-${clientN.replace(/[^a-zA-Z0-9À-ÿ]+/g, '-')}`.replace(/-+$/g, '');
   const safeTitle = escapeHtml(docTitle);
   const printWindow = window.open('', '_blank', 'width=820,height=640');
@@ -431,7 +437,7 @@ function printBudgetPDF(budget: Budget, clients: Client[], materials: CatalogIte
   const itemsRows = items.length ? items.map((item) => {
     const mat = materials.find((m) => m.id === item.material_id);
     const desc = item.material_description ?? mat?.description ?? '';
-    return `<tr><td><strong>${escapeHtml(item.material_name || mat?.name || '—')}</strong>${desc ? `<small>${escapeHtml(desc)}</small>` : ''}</td><td>${escapeHtml(item.quantity)} ${escapeHtml(item.material_unit ?? mat?.unit ?? 'un')}</td></tr>`;
+    return `<tr><td><strong>${escapeHtml(item.material_name || mat?.name || '—')}</strong>${desc ? `<small>${escapeHtml(desc)}</small>` : ''}</td><td>${escapeHtml(Number(item.quantity).toLocaleString('pt-BR'))} ${escapeHtml(item.material_unit ?? mat?.unit ?? 'un')}</td></tr>`;
   }).join('') : `<tr><td colspan="2" style="text-align:center;color:#999;padding:14px">Nenhum material vinculado.</td></tr>`;
   printWindow.document.open();
   printWindow.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${safeTitle}</title>
@@ -450,7 +456,7 @@ function printBudgetPDF(budget: Budget, clients: Client[], materials: CatalogIte
     .meta small { font-size:10px; color:#888; display:block; margin-top:4px; }
     .sec { margin-bottom:14px; }
     .sec h2 { font-size:10px; text-transform:uppercase; letter-spacing:.1em; color:#b4232b; margin-bottom:7px; font-weight:700; }
-    .info-row { display:grid; grid-template-columns:1fr 1fr 1fr 1fr; gap:8px; margin-bottom:14px; }
+    .info-row { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-bottom:14px; }
     .info { border:1px solid #ebe9e7; border-radius:7px; padding:8px 11px; }
     .info small { font-size:9px; color:#999; text-transform:uppercase; letter-spacing:.05em; }
     .info strong { font-size:12px; display:block; margin-top:2px; }
@@ -461,7 +467,7 @@ function printBudgetPDF(budget: Budget, clients: Client[], materials: CatalogIte
     .client-box .client-details span { font-size:10px; color:#555; }
     table { width:100%; border-collapse:collapse; }
     thead th { background:#b4232b; color:#fff; font-size:9px; text-transform:uppercase; letter-spacing:.06em; padding:8px 12px; text-align:left; font-weight:700; }
-    thead th:last-child { text-align:center; width:60px; }
+    thead th:last-child { text-align:center; width:100px; }
     tbody td { font-size:11px; padding:7px 12px; border-bottom:1px solid #ebe9e7; vertical-align:top; }
     tbody td strong { font-size:11.5px; display:block; }
     tbody td small { font-size:10px; color:#888; display:block; margin-top:2px; line-height:1.35; }
@@ -475,13 +481,26 @@ function printBudgetPDF(budget: Budget, clients: Client[], materials: CatalogIte
     .sig-line { border-top:1px solid #999; width:240px; padding-top:6px; font-size:10px; color:#777; }
     .foot { text-align:right; font-size:9px; color:#aaa; }
     @media print { .no-print { display:none; } }
+    .doc{border:none;border-top:5px solid #b4232b;border-radius:0;padding:24px 16px;overflow-wrap:anywhere}
+    .client-box{background:#faf7f6;border:1px solid #ece3df;padding:18px;line-height:1.55}
+    .client-box strong{font-size:18px}
+    .client-box h2{font-size:10px;letter-spacing:1px;text-transform:uppercase;color:#9e232b;margin-bottom:5px}
+    .client-box p{font-size:12px;color:#4b4446}
+    .address{border-top:1px solid #e7ddda;margin-top:13px;padding-top:12px;font-size:14px;font-weight:600}
+    tr,.client-box,.info-row,.bottom,.total-bar{break-inside:avoid}
+    .info small,.meta small,.brand small,tbody td small{color:#61595a}
+    .bottom{margin-top:42px}
   </style></head><body>
   <div class="doc">
     <div class="doc-header">
-      <div class="brand"><div class="brand-mark">EG</div><div><strong>Escadas Gomes</strong><small>Controle de obras</small></div></div>
+      <div class="brand"><div class="brand-mark">EG</div><div><strong>Escadas Gomes</strong><small>Proposta comercial</small></div></div>
       <div class="meta"><div class="num">#${quoteCode(budget.quote_number)}</div><small>Orçamento · ${escapeHtml(dateStr)}</small></div>
     </div>
-    <div class="client-box"><strong>${escapeHtml(clientN)}</strong><p>${client?.person_type === 'juridica' ? 'Pessoa jurídica' : 'Pessoa física'}${clientDocument ? ' · Documento: ' + escapeHtml(clientDocument) : ''}${client?.phone ? ' · Telefone: ' + escapeHtml(client.phone) : ''}</p><div class="client-details"><span><b>Endereço:</b> ${escapeHtml(clientAddress || 'Não informado')}</span><span><b>RG:</b> ${escapeHtml(client?.rg || 'Não informado')}</span></div></div>
+    <section class="client-box">
+      <h2>Dados do cliente</h2><strong>${escapeHtml(clientN)}</strong>
+      ${contact ? '<p>'+escapeHtml(contact)+'</p>' : ''}
+      <div class="address"><h2>Endereço do cliente</h2>${escapeHtml(clientAddress || 'Endereço não informado no cadastro')}</div>
+    </section>
     <div class="info-row">
       <div class="info"><small>Tipo</small><strong>${escapeHtml(stairName(budget))}</strong></div>
       <div class="info"><small>Tamanho</small><strong>${escapeHtml(sizeLabel(budget))}</strong></div>
@@ -773,21 +792,84 @@ function ClientModal({ editing, onClose, onSaved, demoMode, demoSave, demoUpdate
 }
 
 function BudgetDetailModal({ budget, clients, materials, onClose, onPrint }: { budget: Budget; clients: Client[]; materials: CatalogItem[]; onClose: () => void; onPrint: (b: Budget) => void }) {
-  const client = clients.find((c) => c.id === (budget as Record<string, unknown>).client_id as string | undefined);
+  const client = clients.find((c) => c.id === budget.client_id);
   const items = budget.budget_items ?? [];
   const statusLabel = budget.status === 'aprovado' ? 'Aprovado' : budget.status === 'recusado' ? 'Recusado' : 'Pendente';
   return <ModalShell title={`Orçamento #${quoteCode(budget.quote_number)}`} subtitle={clientName(budget)} onClose={onClose}><div className="detail-view">
     <div className="detail-status-row"><span className={`status ${budget.status}`}><span />{statusLabel}</span><strong className="detail-total">{money(Number(budget.total))}</strong></div>
-    <div className="detail-info-grid"><div className="detail-info-item"><small>Cliente</small><strong>{clientName(budget)}</strong>{client?.city && <span>{client.city}</span>}</div><div className="detail-info-item"><small>Tipo de escada</small><strong>{stairName(budget)}</strong></div><div className="detail-info-item"><small>Tamanho</small><strong>{sizeLabel(budget)}</strong></div><div className="detail-info-item"><small>Emissão</small><strong>{new Date(budget.created_at).toLocaleDateString('pt-BR')}</strong></div></div>
-    <div className="detail-section"><h3>Materiais</h3>{items.length === 0 ? <p className="detail-empty">Nenhum material vinculado a este orçamento.</p> : <div className="detail-materials">{items.map((item, index) => { const mat = materials.find((m) => m.id === item.material_id); return <div className="detail-material-item" key={`${index}-${item.material_id}`}><div><strong>{item.material_name || mat?.name || '—'}</strong>{(item.material_description ?? mat?.description) && <small>{item.material_description ?? mat?.description}</small>}</div><span className="detail-qty">{item.quantity} {item.material_unit ?? mat?.unit ?? 'un'}</span></div>; })}</div>}</div>
+    <div className="detail-info-grid"><div className="detail-info-item"><small>Cliente</small><strong>{clientName(budget)}</strong><span>{client?.phone}</span></div><div className="detail-info-item"><small>Tipo de escada</small><strong>{stairName(budget)}</strong></div><div className="detail-info-item"><small>Tamanho</small><strong>{sizeLabel(budget)}</strong></div><div className="detail-info-item"><small>Emissão</small><strong>{new Date(budget.created_at).toLocaleDateString('pt-BR')}</strong></div></div>
+    <div className="quote-address"><b>Endereço do cliente</b>{addressOf(client)||"Não informado"}</div><div className="detail-section"><h3>Materiais</h3>{items.length === 0 ? <p className="detail-empty">Nenhum material vinculado a este orçamento.</p> : <div className="detail-materials">{items.map((item, index) => { const mat = materials.find((m) => m.id === item.material_id); return <div className="detail-material-item" key={`${index}-${item.material_id}`}><div><strong>{item.material_name || mat?.name || '—'}</strong>{(item.material_description ?? mat?.description) && <small>{item.material_description ?? mat?.description}</small>}</div><span className="detail-qty">{item.quantity} {item.material_unit ?? mat?.unit ?? 'un'}</span></div>; })}</div>}</div>
     <div className="detail-actions"><button className="outline-button" onClick={onClose}>Fechar</button><button className="primary-button" onClick={() => onPrint(budget)}><Download size={16} /> Gerar PDF</button></div>
   </div></ModalShell>;
 }
+function addressOf(c?: Client) {
+  const cep = c?.postal_code?.replace(/\D/g,'').replace(/^(\d{5})(\d{3})$/, '$1-$2');
+  return [[c?.street?.trim(),c?.number?.trim()].filter(Boolean).join(', '), c?.neighborhood,
+    [c?.city,c?.state].filter(Boolean).join(' / '), cep && 'CEP '+cep].filter(Boolean).join(' · ');
+}
+const fold = (text:string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+function BudgetCustomer({clients, value, choose}: {clients:Client[];value:string;choose:(id:string)=>void}) {
+  const current = clients.find(c=>c.id===value);
+  const [query, search] = useState('');
+  const [open, toggle] = useState(false);
+  const [active, highlight] = useState(0);
+  const field = useRef<HTMLInputElement>(null);
+  const options = useMemo(()=>{
+    const terms = fold(query).split(/\s+/);
+    const digits = query.replace(/\D/g,'');
+    return clients.filter(c=>{
+      const text = fold([c.name,c.city,c.neighborhood,c.street,c.phone,c.cpf_cnpj].join(' '));
+      return terms.every(t=>text.includes(t)) || (digits && !/[a-z]/i.test(fold(query)) &&
+        [c.cpf_cnpj,c.phone,c.postal_code].some(v=>v?.replace(/\D/g,'').includes(digits)));
+    });
+  },[query,clients]);
+  const visible=options.slice(0,50);
+  useEffect(()=>{
+    if(open) document.getElementById('person-option-'+active)?.scrollIntoView({block:'nearest'});
+  },[active,open]);
+  function select(id:string) {
+    choose(id); toggle(false); search(''); highlight(0);
+  }
+  return <section className="quote-customer" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget)) toggle(false);}}>
+    <div className="quote-title"><span>01</span> Cliente</div>
+    {current && !open ? <div className="quote-person">
+      <div><strong>{current.name}</strong><small>{[current.cpf_cnpj,current.phone].filter(Boolean).join(' · ')}</small></div>
+      <button type="button" className="outline-button small" onClick={()=>{toggle(true);requestAnimationFrame(()=>field.current?.focus());}}>Trocar</button>
+      <div className="quote-address"><b>Endereço do cliente</b>{addressOf(current)||'Não informado'}
+        {!current.street && <small>Complete a rua no cadastro do cliente antes de emitir o PDF.</small>}
+      </div>
+    </div> : <>
+      <div className="quote-search"><Search size={18}/>
+        <input ref={field} role="combobox" aria-label="Pesquisar cliente" aria-expanded={open} aria-autocomplete="list"
+          aria-controls="person-options" aria-activedescendant={open && visible[active]?'person-option-'+active:undefined}
+          autoComplete="off" placeholder="Nome, CPF/CNPJ, telefone ou cidade" value={query}
+          onFocus={()=>toggle(true)} onClick={()=>toggle(true)}
+          onChange={e=>{ search(e.target.value); highlight(0); toggle(true); e.currentTarget.parentElement?.nextElementSibling?.scrollTo(0,0); }}
+          onKeyDown={e=>{
+            if(e.key==='Escape'){e.preventDefault();toggle(false);}
+            if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+              e.preventDefault(); toggle(true);
+              highlight(Math.max(0,Math.min(visible.length-1,active+(e.key==='ArrowDown'?1:-1))));
+            }
+            if(e.key==='Enter'){e.preventDefault(); if(open && visible[active]) select(visible[active].id); else toggle(true);}
+          }}/>
+        {query && <button type="button" aria-label="Limpar busca" onMouseDown={e=>e.preventDefault()} onClick={()=>{search('');highlight(0);field.current?.focus();}}><X size={16}/></button>}
+      </div>
+      {open && <div id="person-options" role="listbox" aria-label="Clientes encontrados" className="quote-results">
+        {visible.map((c,i)=><button type="button" role="option" tabIndex={-1} aria-selected={active===i} id={'person-option-'+i}
+          key={c.id} onMouseDown={e=>e.preventDefault()} onClick={()=>select(c.id)}>
+          <span className="person-avatar">{c.name[0]}</span><span><strong>{c.name}</strong>
+          <small>{[c.cpf_cnpj,c.phone,c.neighborhood,c.city].filter(Boolean).join(' · ')||'Sem dados de contato'}</small></span>
+        </button>)}
+        {!visible.length && <p role="status">Nenhum cliente encontrado. Confira o nome ou tente o telefone.</p>}
+        {options.length>50 && <p>Exibindo 50 de {options.length}. Refine a pesquisa.</p>}
+      </div>}
+    </>}
+  </section>;
+}
+
 function BudgetModal({ kits, editing, clients, stairTypes, sizes, materials, onClose, onSaved, demoMode, demoSave, demoUpdate }: { kits: KitStore; editing: Budget | null; clients: Client[]; stairTypes: CatalogItem[]; sizes: CatalogItem[]; materials: CatalogItem[]; onClose: () => void; onSaved: () => void; demoMode: boolean; demoSave: (data: { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => Promise<void>; demoUpdate: (id: string, data: { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => Promise<void> }) {
   const [clientId, setClientId] = useState(editing?.client_id ?? ''); const [typeId, setTypeId] = useState(editing?.stair_type_id ?? ''); const [sizeId, setSizeId] = useState(editing?.stair_size_id ?? ''); const [total, setTotal] = useState(editing ? String(editing.total) : ''); const [lines, setLines] = useState<BudgetLine[]>(editing?.budget_items ?? []); const [saving, setSaving] = useState(false);
-  const [clientSearch, setClientSearch] = useState(''); const [clientPickerOpen, setClientPickerOpen] = useState(false);
-  const selectedClient = clients.find((c) => c.id === clientId) ?? null;
-  const filteredClients = clients.filter((c) => c.name.toLowerCase().includes(clientSearch.toLowerCase()) || (c.cpf_cnpj ?? '').toLowerCase().includes(clientSearch.toLowerCase()) || (c.city ?? '').toLowerCase().includes(clientSearch.toLowerCase()));
   const addLine = () => setLines([...lines, { material_id: materials[0]?.id ?? '', material_name: materials[0]?.name ?? '', quantity: 1, unit_price: 0 }]);
   const updateLine = (index: number, field: keyof BudgetLine, value: string) => setLines(lines.map((line, itemIndex) => itemIndex === index ? { ...line, [field]: field === 'quantity' || field === 'unit_price' ? Number(value) : value, ...(field === 'material_id' ? { default_quantity: undefined, material_unit: undefined, material_description: undefined, material_name: materials.find((material) => material.id === value)?.name ?? '' } : {}) } : line));
   const [picker, setPicker] = useState(false);
@@ -840,7 +922,10 @@ function BudgetModal({ kits, editing, clients, stairTypes, sizes, materials, onC
     } catch { setFailure('Não foi possível salvar o orçamento. Confira os materiais e a conexão.'); }
     finally { setSaving(false); }
   }
-  return <ModalShell title={editing ? 'Editar orçamento' : 'Novo orçamento'} subtitle="Monte uma proposta clara e completa para o seu cliente." onClose={onClose}><form onSubmit={submit}><div className="form-grid"><div className="client-picker"><label>Cliente{selectedClient ? <div className="client-selected"><div className="person-cell"><span className="person-avatar">{selectedClient.name.slice(0, 1).toUpperCase()}</span><div><strong>{selectedClient.name}</strong><small>{selectedClient.person_type === 'juridica' ? 'Pessoa jurídica' : 'Pessoa física'}{selectedClient.city ? ' · ' + selectedClient.city : ''}</small></div></div><button type="button" className="icon-button danger" title="Trocar cliente" onClick={() => { setClientId(''); setClientSearch(''); setClientPickerOpen(true); }}><X size={16} /></button></div> : clientPickerOpen ? <div className="client-search-wrap"><div className="search-box"><Search size={16} /><input autoFocus value={clientSearch} onChange={(event) => setClientSearch(event.target.value)} placeholder="Buscar por nome, documento ou cidade..." /></div>{filteredClients.length === 0 ? <p className="client-empty">Nenhum cliente encontrado.</p> : <div className="client-results">{filteredClients.slice(0, 50).map((client) => <button type="button" key={client.id} className="client-result" onClick={() => { setClientId(client.id); setClientPickerOpen(false); setClientSearch(''); }}><span className="person-avatar">{client.name.slice(0, 1).toUpperCase()}</span><div><strong>{client.name}</strong><small>{client.person_type === 'juridica' ? 'CNPJ' : 'PF'}{client.cpf_cnpj ? ' · ' + client.cpf_cnpj : ''}{client.city ? ' · ' + client.city : ''}</small></div></button>)}{filteredClients.length > 50 && <p className="client-more">Mostrando 50 de {filteredClients.length} resultados. Refine a busca.</p>}</div>}</div> : <button type="button" className="picker-trigger" onClick={() => setClientPickerOpen(true)}><Search size={16} /><span>Buscar e vincular cliente...</span></button>}</label></div><label>Tipo de escada<select value={typeId} onChange={(event) => setTypeId(event.target.value)}><option value="">Selecione um tipo</option>{stairTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}</select></label><label>Tamanho<select value={sizeId} onChange={(event) => setSizeId(event.target.value)}><option value="">Selecione uma medida</option>{sizes.map((size) => <option key={size.id} value={size.id}>{size.label}</option>)}</select></label><label>Valor total<input type="number" min="0" step="0.01" value={total} onChange={(event) => setTotal(event.target.value)} placeholder="0,00" /></label></div>    <div className="kit-row kit-heading"><h3>Materiais</h3><div className="kit-actions">
+  return <ModalShell title={editing ? 'Editar orçamento' : 'Novo orçamento'} subtitle="Monte uma proposta clara e completa para o seu cliente." onClose={onClose}><form className="quote-form" onSubmit={submit}>
+    <BudgetCustomer clients={clients} value={clientId} choose={setClientId}/>
+    <div className="quote-title"><span>02</span> Dados da escada</div>
+    <div className="form-grid"><label>Tipo de escada<select value={typeId} onChange={(event) => setTypeId(event.target.value)}><option value="">Selecione um tipo</option>{stairTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}</select></label><label>Tamanho<select value={sizeId} onChange={(event) => setSizeId(event.target.value)}><option value="">Selecione uma medida</option>{sizes.map((size) => <option key={size.id} value={size.id}>{size.label}</option>)}</select></label><label>Valor total (R$)<input type="number" min="0" step="0.01" value={total} onChange={(event) => setTotal(event.target.value)} placeholder="0,00" /></label></div>    <div className="kit-row kit-heading"><div className="quote-title"><span>03</span> Materiais</div><div className="kit-actions">
       <button type="button" className="outline-button small" onClick={()=>setPicker(!picker)}>{picker?'Fechar grupos':'+ Adicionar grupo'}</button>
       <button type="button" className="outline-button small" disabled={!materials.length} onClick={addLine}>+ Adicionar material</button>
     </div></div>
