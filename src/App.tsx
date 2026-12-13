@@ -471,6 +471,8 @@ function ClientModal({ editing, onClose, onSaved, demoMode, demoSave, demoUpdate
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
   const request = useRef<AbortController | null>(null);
+  const autoAddress = useRef(false);
+  const cepInput = useRef<HTMLInputElement>(null);
   const numberInput = useRef<HTMLInputElement>(null);
   useEffect(() => () => request.current?.abort(), []);
 
@@ -486,6 +488,10 @@ function ClientModal({ editing, onClose, onSaved, demoMode, demoSave, demoUpdate
   async function lookup(input: HTMLInputElement) {
     request.current?.abort();
     const digits = input.value.replace(/\D/g, '').slice(0, 8);
+    if (autoAddress.current && digits !== form.postal_code.replace(/\D/g, '')) {
+      autoAddress.current = false;
+      setForm(current => ({ ...current, street: '', neighborhood: '', city: '', state: '' }));
+    }
     change('postal_code', digits.replace(/^(\d{5})(\d+)/, '$1-$2'));
     setNotice('');
     setLoading(digits.length === 8);
@@ -494,35 +500,53 @@ function ClientModal({ editing, onClose, onSaved, demoMode, demoSave, demoUpdate
     const controller = new AbortController();
     request.current = controller;
     setNotice('Buscando endereço…');
-    const timer = window.setTimeout(() => {
-      if (!controller.signal.aborted) {
-        controller.abort();
-        setLoading(false);
-        setNotice('Consulta demorou demais. Preencha o endereço manualmente.');
+    let missing = 0;
+    let partial: {street:string; neighborhood:string; city:string; state:string} | undefined;
+    const sources = [
+      `https://viacep.com.br/ws/${digits}/json/`,
+      `https://brasilapi.com.br/api/cep/v1/${digits}`,
+      `https://cep.awesomeapi.com.br/json/${digits}`,
+    ];
+    for (const url of sources) {
+      const attempt = new AbortController();
+      const stop = () => attempt.abort();
+      controller.signal.addEventListener('abort', stop);
+      const timer = window.setTimeout(stop, 3500);
+      try {
+        const response = await fetch(url, { signal: attempt.signal, referrerPolicy: 'no-referrer' });
+        if (response.status === 404) { missing++; continue; }
+        if (!response.ok) continue;
+        const data = await response.json();
+        if (data.erro) { missing++; continue; }
+        if (data.cep?.replace(/\D/g, '') !== digits) continue;
+        const address = {
+          street: data.logradouro || data.street || data.address || '',
+          neighborhood: data.bairro || data.neighborhood || data.district || '',
+          city: data.localidade || data.city, state: data.uf || data.state,
+        };
+        if (!address.city || !address.state) continue;
+        if (!partial || (address.street && !partial.street)) partial = address;
+        if (address.street && address.neighborhood) { partial = address; break; }
+      } catch {
+        if (controller.signal.aborted) return;
+      } finally {
+        window.clearTimeout(timer);
+        controller.signal.removeEventListener('abort', stop);
       }
-    }, 7000);
-    try {
-      const response = await fetch(`https://viacep.com.br/ws/${digits}/json/`, {
-        signal: controller.signal, referrerPolicy: 'no-referrer',
-      });
-      if (!response.ok) throw new Error();
-      const data = await response.json();
       if (controller.signal.aborted) return;
-      if (data.erro) {
-        setNotice('CEP não encontrado. Confira o CEP ou preencha o endereço manualmente.');
-        return;
-      }
-      if (!data.localidade || !data.uf) throw new Error();
-      setForm(current => ({ ...current, street: data.logradouro || '',
-        neighborhood: data.bairro || '', city: data.localidade, state: data.uf }));
-      setNotice(data.logradouro && data.bairro ? 'Confira o endereço encontrado.' : 'Complete os campos que ficaram em branco.');
-      if (data.logradouro && document.activeElement === input) numberInput.current?.focus();
-    } catch {
-      if (!controller.signal.aborted) setNotice('Consulta indisponível. Confira o endereço e preencha manualmente.');
-    } finally {
-      window.clearTimeout(timer);
-      if (!controller.signal.aborted) setLoading(false);
     }
+    if (controller.signal.aborted) return;
+    setLoading(false);
+    const result = partial;
+    if (!result) {
+      setNotice(missing >= 2 ? 'CEP não encontrado. Confira os números ou preencha manualmente.'
+        : 'Falha na consulta. Tente novamente ou preencha o endereço manualmente.');
+      return;
+    }
+    autoAddress.current = true;
+    setForm(current => ({ ...current, ...result }));
+    setNotice(result.street && result.neighborhood ? 'Confira o endereço encontrado.' : 'Endereço parcial. Complete os campos em branco.');
+    if (result.street && document.activeElement === input) numberInput.current?.focus();
   }
 
   async function submit(event: FormEvent) {
@@ -559,11 +583,13 @@ function ClientModal({ editing, onClose, onSaved, demoMode, demoSave, demoUpdate
         <label className={form.person_type === 'fisica' ? 'wide' : ''}>Telefone / WhatsApp<input value={form.phone} onChange={(event) => change('phone', maskPhone(event.target.value))} placeholder="(00) 00000-0000" inputMode="numeric" /></label>
         <h3 className="wide">Endereço</h3>
         <label>CEP
-          <input inputMode="numeric" autoComplete="postal-code" placeholder="00000-000"
+          <input inputMode="numeric" ref={cepInput} autoComplete="postal-code" placeholder="00000-000"
             value={form.postal_code} onChange={event => void lookup(event.currentTarget)} />
         </label>
         <label>Número<input ref={numberInput} value={form.number} onChange={(event) => change('number', event.target.value)} /></label>
-        <small className="wide" role="status">{notice}</small>
+        <small className="wide" role="status">{notice} { !loading && (notice.startsWith('Falha') || notice.startsWith('CEP não')) &&
+          <button type="button" className="outline-button" onClick={() => cepInput.current && void lookup(cepInput.current)}>Tentar novamente</button>}
+        </small>
         <label>Rua<input value={form.street} onChange={(event) => change('street', event.target.value)} placeholder="Rua, avenida ou rodovia" /></label>
         <label>Bairro<input value={form.neighborhood} onChange={(event) => change('neighborhood', event.target.value)} /></label>
         <label>Cidade<input value={form.city} onChange={(event) => change('city', event.target.value)} /></label>
