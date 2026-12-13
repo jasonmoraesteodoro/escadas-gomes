@@ -1,13 +1,13 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDown, ArrowUp, BarChart3, Bell, Building2, Cake, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign,
+  CalendarDays, ArrowDown, ArrowUp, BarChart3, Bell, Building2, Cake, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign,
   FileText, Hammer, LayoutDashboard, LogOut, Plus, Search, Settings, ShieldCheck,
   SlidersHorizontal, Trash2, UserRound, Users, X, Eye, Download, Check, Clock3, Pencil, MessageCircle
 } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 
-type View = 'dashboard' | 'clients' | 'budgets' | 'finance' | 'settings';
+type View = 'dashboard' | 'clients' | 'budgets' | 'agenda' | 'finance' | 'settings';
 type Modal = 'client' | 'budget' | 'catalog' | 'transaction' | 'budgetDetail' | null;
 type CatalogKind = 'stair_types' | 'stair_sizes' | 'materials' | 'financial_categories';
 type Sex = 'masculino' | 'feminino' | 'outro' | '';
@@ -130,6 +130,8 @@ function App() {
     setLoading(false);
   }
 
+  const schedule=useSchedule(session?.user.id,demoMode,clients,budgets);
+  const [origin,fromVisit]=useState<Visit|null>(null);
   if (!authReady) return <div className="splash"><Building2 size={32} /><span>Escadas Gomes</span></div>;
   if (!session && !demoMode) return <AuthScreen />;
 
@@ -146,6 +148,7 @@ function App() {
   const recentBudgets = budgets.slice(0, 3);
   const birthdayClients = clients.filter((c) => c.person_type === 'fisica' && isBirthdayThisWeek(c.birth_date));
   const notifications: { id: string; title: string; text: string; icon: React.ReactNode; tone: string }[] = [
+    ...schedule.reminders.map(e=>({id:e.id,title:kinds[e.kind]+' · '+schedule.name(e),text:visitDates(e)+' · '+visitTime(e),icon:<CalendarDays size={16}/>,tone:'red'})),
     ...recentBudgets.map((b) => ({ id: `budget-${b.id}`, title: `Orçamento #${quoteCode(b.quote_number)}`, text: `${clientName(b)} · ${money(Number(b.total))} · ${b.status === 'aprovado' ? 'Aprovado' : b.status === 'recusado' ? 'Recusado' : 'Pendente'}`, icon: <FileText size={16} />, tone: b.status === 'aprovado' ? 'positive' : b.status === 'recusado' ? 'negative' : 'neutral' })),
     ...birthdayClients.slice(0, 2).map((c) => ({ id: `bday-${c.id}`, title: `Aniversário próximo`, text: `${c.name} faz aniversário ${daysUntilBirthday(c.birth_date) === 0 ? 'hoje!' : daysUntilBirthday(c.birth_date) === 1 ? 'amanhã' : `em ${daysUntilBirthday(c.birth_date)} dias`}`, icon: <Cake size={16} />, tone: 'highlight' })),
   ].slice(0, 5);
@@ -219,12 +222,14 @@ function App() {
 
   // --- Delete handlers (shared) ---
   async function deleteClient(id: string) {
+    if(schedule.sorted.some(e=>e.client_id===id)){showNotice("Existe um compromisso vinculado. Verifique a agenda.");return;}
     if (!window.confirm('Tem certeza que deseja excluir este cliente?')) return;
     if (demoMode) { await demoDeleteClient(id); showNotice('Cliente excluído.'); return; }
     const { error } = await supabase.from('clients').delete().eq('id', id);
     if (!error) { await loadData(); showNotice('Cliente excluído.'); }
   }
   async function deleteBudget(id: string) {
+    if(schedule.sorted.some(e=>e.budget_id===id)){showNotice("Existe um compromisso vinculado. Verifique a agenda.");return;}
     if (!window.confirm('Tem certeza que deseja excluir este orçamento?')) return;
     if (demoMode) { await demoDeleteBudget(id); showNotice('Orçamento excluído.'); return; }
     const { error } = await supabase.from('budgets').delete().eq('id', id);
@@ -252,7 +257,7 @@ function App() {
   const openEditTransaction = (transaction: FinancialTransaction) => { setEditingTransaction(transaction); setModal('transaction'); };
   const openEditCatalogItem = (kind: CatalogKind, item: CatalogItem) => { setCatalogKind(kind); setEditingCatalogItem(item); setModal('catalog'); };
 
-  const closeModal = () => { setModal(null); setEditingClient(null); setEditingBudget(null); setViewingBudget(null); setEditingTransaction(null); setEditingCatalogItem(null); };
+  const closeModal = () => { fromVisit(null); setModal(null); setEditingClient(null); setEditingBudget(null); setViewingBudget(null); setEditingTransaction(null); setEditingCatalogItem(null); };
 
   return (
     <div className="app-shell">
@@ -262,6 +267,7 @@ function App() {
           <NavItem icon={<LayoutDashboard size={18} />} label="Dashboard" active={view === 'dashboard'} onClick={() => setView('dashboard')} />
           <NavItem icon={<Users size={18} />} label="Clientes" active={view === 'clients'} onClick={() => setView('clients')} />
           <NavItem icon={<FileText size={18} />} label="Orçamentos" active={view === 'budgets'} onClick={() => setView('budgets')} />
+          <NavItem icon={<CalendarDays size={18}/>} label="Agenda" active={view==='agenda'} onClick={()=>setView('agenda')}/>
           <NavItem icon={<CircleDollarSign size={18} />} label="Financeiro" active={view === 'finance'} onClick={() => setView('finance')} />
         </nav>
         <div className="sidebar-bottom"><NavItem icon={<Settings size={18} />} label="Configurações" active={view === 'settings'} onClick={() => setView('settings')} /><button className="logout" onClick={() => { if (demoMode) setDemoMode(false); else void supabase.auth.signOut(); }}><LogOut size={17} /> Sair</button></div>
@@ -269,16 +275,20 @@ function App() {
       <main className="main-content">
         <header className="topbar"><div className="mobile-title"><strong>{pageTitle(view)}</strong></div><div className="topbar-actions"><div className="topbar-dropdown-wrap"><button className="icon-button" title="Notificações" onClick={() => { setNotifOpen(!notifOpen); setUserMenuOpen(false); }}><Bell size={18} />{notifications.length > 0 && <span className="notif-badge">{notifications.length}</span>}</button>{notifOpen && <div className="dropdown-panel" onClick={(e) => e.stopPropagation()}><div className="dropdown-header"><strong>Notificações recentes</strong><button className="dropdown-close" onClick={() => setNotifOpen(false)}><X size={15} /></button></div>{notifications.length === 0 ? <p className="dropdown-empty">Nenhuma notificação no momento.</p> : <div className="notif-list">{notifications.map((n) => <div key={n.id} className={`notif-item ${n.tone}`}><span className="notif-icon">{n.icon}<span className="notif-dot" /></span><div><strong>{n.title}</strong><small>{n.text}</small></div></div>)}</div>}</div>}</div><div className="topbar-dropdown-wrap"><button className="user-chip" onClick={() => { setUserMenuOpen(!userMenuOpen); setNotifOpen(false); }}><span className="avatar">{(session?.user.email?.[0] ?? 'E').toUpperCase()}</span><span className="user-info"><strong>{session?.user.email?.split('@')[0] ?? 'escadasgomes'}</strong><small>Administrador</small></span><ChevronDown size={16} /></button>{userMenuOpen && <div className="dropdown-panel user-menu" onClick={(e) => e.stopPropagation()}><div className="dropdown-user-info"><span className="avatar large">{(session?.user.email?.[0] ?? 'E').toUpperCase()}</span><div><strong>{session?.user.email?.split('@')[0] ?? 'escadasgomes'}</strong><small>{session?.user.email ?? ''}</small></div></div><button className="dropdown-item" onClick={() => { setView('settings'); setUserMenuOpen(false); }}><Settings size={16} /> Configurações</button><button className="dropdown-item danger" onClick={() => { setUserMenuOpen(false); if (demoMode) setDemoMode(false); else void supabase.auth.signOut(); }}><LogOut size={16} /> Sair da conta</button></div>}</div></div></header>
         <div className="page-container">
-          {view === 'dashboard' && <Dashboard clients={clients} budgets={budgets} totalQuoted={totalQuoted} approved={approved} onNavigate={setView} />}
+          {schedule.loadError&&<p className="ag-alert">Não foi possível carregar a agenda. Confira a conexão e a migração.</p>}
+          {schedule.reminders.map(e=><button key={e.id} className="ag-alert" onClick={()=>schedule.inspect(e)}><Bell size={16}/>{schedule.name(e)} · {kinds[e.kind]} · {displayDay(e.first_day)} às {startTime(e)}</button>)}
+          {view==='agenda'&&<Agenda s={schedule}/>}
+          {view === 'dashboard' && <Dashboard s={schedule} newQuote={()=>{setView('budgets');setModal('budget');}} clients={clients} budgets={budgets} totalQuoted={totalQuoted} approved={approved} onNavigate={setView} />}
           {view === 'clients' && <ClientsPage budgets={budgets} clients={clients} search={search} setSearch={setSearch} onNew={() => { setEditingClient(null); setModal('client'); }} onEdit={openEditClient} onDelete={deleteClient} />}
-          {view === 'budgets' && <BudgetsPage budgets={filteredBudgets} search={search} setSearch={setSearch} onNew={() => { setEditingBudget(null); setModal('budget'); }} onEdit={openEditBudget} onView={(budget) => { setViewingBudget(budget); setModal('budgetDetail'); }} onDelete={deleteBudget} onRefresh={loadData} showNotice={showNotice} demoMode={demoMode} demoUpdateBudgetStatus={demoUpdateBudgetStatus} clients={clients} materials={materials} stairTypes={stairTypes} sizes={sizes} />}
+          {view === 'budgets' && <BudgetsPage schedule={schedule} budgets={filteredBudgets} search={search} setSearch={setSearch} onNew={() => { setEditingBudget(null); setModal('budget'); }} onEdit={openEditBudget} onView={(budget) => { setViewingBudget(budget); setModal('budgetDetail'); }} onDelete={deleteBudget} onRefresh={loadData} showNotice={showNotice} demoMode={demoMode} demoUpdateBudgetStatus={demoUpdateBudgetStatus} clients={clients} materials={materials} stairTypes={stairTypes} sizes={sizes} />}
           {view === 'finance' && <FinancePage transactions={transactions} onNew={() => { setEditingTransaction(null); setModal('transaction'); }} onEdit={openEditTransaction} onDelete={deleteTransaction} demoMode={demoMode} />}
           {view === 'settings' && <SettingsPage days={days} saveDays={saveDays} kits={kits} onOpenCatalog={openCatalog} onEditCatalogItem={openEditCatalogItem} onDeleteCatalogItem={deleteCatalogItem} showNotice={showNotice} demoMode={demoMode} stairTypes={stairTypes} sizes={sizes} materials={materials} financialCategories={financialCategories} />}
         </div>
       </main>
+      <ScheduleOverlay s={schedule} see={b=>{setViewingBudget(b);setModal('budgetDetail');}} create={e=>{fromVisit(e);setView('budgets');setModal('budget');}}/>
       <MobileNav view={view} onChange={setView} />
       {modal === 'client' && <ClientModal editing={editingClient} onClose={closeModal} onSaved={() => { closeModal(); if (!demoMode) void loadData(); showNotice(editingClient ? 'Cliente atualizado com sucesso.' : 'Cliente cadastrado com sucesso.'); }} demoMode={demoMode} demoSave={demoSaveClient} demoUpdate={demoUpdateClient} />}
-      {modal === 'budget' && <BudgetModal days={days} budgets={budgets} kits={kits} editing={editingBudget} clients={clients} stairTypes={stairTypes} sizes={sizes} materials={materials} onClose={closeModal} onSaved={() => { closeModal(); if (!demoMode) void loadData(); showNotice(editingBudget ? 'Orçamento atualizado com sucesso.' : 'Orçamento salvo com sucesso.'); }} demoMode={demoMode} demoSave={demoSaveBudget} demoUpdate={demoUpdateBudget} />}
+      {modal === 'budget' && <BudgetModal origin={origin} days={days} budgets={budgets} kits={kits} editing={editingBudget} clients={clients} stairTypes={stairTypes} sizes={sizes} materials={materials} onClose={closeModal} onSaved={() => { closeModal(); if (!demoMode) void loadData(); showNotice(editingBudget ? 'Orçamento atualizado com sucesso.' : 'Orçamento salvo com sucesso.'); }} demoMode={demoMode} demoSave={demoSaveBudget} demoUpdate={demoUpdateBudget} />}
       {modal === 'budgetDetail' && viewingBudget && <BudgetDetailModal budgets={budgets} budget={viewingBudget} clients={clients} materials={materials} onClose={closeModal} onPrint={(b) => printBudgetPDF(b, clients, materials)} />}
       {modal === 'transaction' && <TransactionModal editing={editingTransaction} onClose={closeModal} onSaved={() => { closeModal(); if (!demoMode) void loadData(); showNotice(editingTransaction ? 'Movimentação atualizada com sucesso.' : 'Movimentação cadastrada com sucesso.'); }} demoMode={demoMode} demoSave={demoSaveTransaction} demoUpdate={demoUpdateTransaction} categories={financialCategories} />}
       {modal === 'catalog' && <CatalogModal kind={catalogKind} editing={editingCatalogItem} onClose={closeModal} onSaved={() => { closeModal(); if (!demoMode) void loadData(); showNotice(editingCatalogItem ? 'Cadastro atualizado com sucesso.' : 'Cadastro salvo com sucesso.'); }} demoMode={demoMode} demoSave={demoSaveCatalogItem} demoUpdate={demoUpdateCatalogItem} />}
@@ -294,10 +304,10 @@ function AuthScreen() {
 }
 
 function NavItem({ icon, label, active, onClick }: { icon: React.ReactNode; label: string; active: boolean; onClick: () => void }) { return <button className={`nav-item ${active ? 'active' : ''}`} onClick={onClick}>{icon}<span>{label}</span>{active && <span className="nav-dot" />}</button>; }
-function MobileNav({ view, onChange }: { view: View; onChange: (view: View) => void }) { const items: { view: View; label: string; icon: React.ReactNode }[] = [{ view: 'dashboard', label: 'Início', icon: <LayoutDashboard size={19} /> }, { view: 'clients', label: 'Clientes', icon: <Users size={19} /> }, { view: 'budgets', label: 'Orçamentos', icon: <FileText size={19} /> }, { view: 'finance', label: 'Financeiro', icon: <CircleDollarSign size={19} /> }, { view: 'settings', label: 'Configurações', icon: <Settings size={19} /> }]; return <nav className="mobile-nav" aria-label="Navegação principal">{items.map((item) => <button key={item.view} className={view === item.view ? 'active' : ''} onClick={() => onChange(item.view)}>{item.icon}<span>{item.label}</span></button>)}</nav>; }
-function pageTitle(view: View) { return { dashboard: 'Dashboard', clients: 'Clientes', budgets: 'Orçamentos', finance: 'Financeiro', settings: 'Configurações' }[view]; }
+function MobileNav({ view, onChange }: { view: View; onChange: (view: View) => void }) { const items: { view: View; label: string; icon: React.ReactNode }[] = [{ view: 'dashboard', label: 'Início', icon: <LayoutDashboard size={19} /> }, { view: 'clients', label: 'Clientes', icon: <Users size={19} /> }, { view: 'budgets', label: 'Orçamentos', icon: <FileText size={19} /> }, {view:'agenda',label:'Agenda',icon:<CalendarDays size={19}/>}, { view: 'finance', label: 'Financeiro', icon: <CircleDollarSign size={19} /> }, { view: 'settings', label: 'Configurações', icon: <Settings size={19} /> }]; return <nav className="mobile-nav" aria-label="Navegação principal">{items.map((item) => <button key={item.view} className={view === item.view ? 'active' : ''} onClick={() => onChange(item.view)}>{item.icon}<span>{item.label}</span></button>)}</nav>; }
+function pageTitle(view: View) { return { dashboard: 'Dashboard', clients: 'Clientes', budgets: 'Orçamentos', agenda:'Agenda',finance: 'Financeiro', settings: 'Configurações' }[view]; }
 
-function Dashboard({ clients, budgets, totalQuoted, approved, onNavigate }: { clients: Client[]; budgets: Budget[]; totalQuoted: number; approved: number; onNavigate: (view: View) => void }) { return <><PageIntro eyebrow="Visão geral" title="Bom dia, vamos construir resultados." description="Acompanhe o movimento da Escadas Gomes em um só lugar." action={<button className="primary-button" onClick={() => onNavigate('budgets')}><Plus size={17} /> Novo orçamento</button>} /><div className="metric-grid"><Metric icon={<Users />} label="Clientes cadastrados" value={String(clients.length).padStart(2, '0')} trend="Base ativa" /><Metric icon={<FileText />} label="Orçamentos enviados" value={String(budgets.length).padStart(2, '0')} trend={`${approved} aprovados`} accent /><Metric icon={<CircleDollarSign />} label="Valor em propostas" value={money(totalQuoted)} trend="Total acumulado" /></div><div className="dashboard-grid"><section className="surface-panel"><div className="panel-heading"><div><p className="eyebrow">Acompanhe de perto</p><h2>Orçamentos recentes</h2></div><button className="text-button" onClick={() => onNavigate('budgets')}>Ver todos <ChevronRight size={15} /></button></div>{budgets.length === 0 ? <EmptyState icon={<FileText />} title="Nenhum orçamento ainda" text="Comece cadastrando sua primeira proposta." /> : <BudgetRows budgets={budgets.slice(0, 5)} />}</section><section className="surface-panel highlight-panel"><div className="highlight-icon"><Hammer size={22} /></div><p className="eyebrow">Seu próximo passo</p><h2>Transforme uma ideia em uma nova escada.</h2><p>Cadastre um orçamento completo com materiais, medidas e acabamento.</p><button className="outline-button" onClick={() => onNavigate('budgets')}>Criar orçamento <ChevronRight size={16} /></button></section></div></>; }
+function Dashboard({ s,newQuote,clients, budgets, totalQuoted, approved, onNavigate }: { s:Schedule;newQuote:()=>void;clients: Client[]; budgets: Budget[]; totalQuoted: number; approved: number; onNavigate: (view: View) => void }) { return <><PageIntro eyebrow="Visão geral" title="Painel da Escadas Gomes" description="Compromissos, obras e propostas comerciais." action={<div className="kit-actions"><button className="outline-button" onClick={newQuote}>Novo orçamento</button><button className="primary-button" onClick={()=>s.open(newVisit(s.today))}><Plus size={16}/> Novo agendamento</button></div>}/><div className="metric-grid"><Metric icon={<Users />} label="Clientes cadastrados" value={String(clients.length).padStart(2, '0')} trend="Base ativa" /><Metric icon={<FileText />} label="Orçamentos enviados" value={String(budgets.length).padStart(2, '0')} trend={`${approved} aprovados`} accent /><Metric icon={<CircleDollarSign />} label="Valor em propostas" value={money(totalQuoted)} trend="Total acumulado" /></div><DiaryHome s={s} go={()=>onNavigate('agenda')}/><div><section className="surface-panel"><div className="panel-heading"><div><p className="eyebrow">Acompanhe de perto</p><h2>Orçamentos recentes</h2></div><button className="text-button" onClick={() => onNavigate('budgets')}>Ver todos <ChevronRight size={15} /></button></div>{budgets.length === 0 ? <EmptyState icon={<FileText />} title="Nenhum orçamento ainda" text="Comece cadastrando sua primeira proposta." /> : <BudgetRows budgets={budgets.slice(0, 5)} />}</section></div></>; }
 function Metric({ icon, label, value, trend, accent }: { icon: React.ReactNode; label: string; value: string; trend: string; accent?: boolean }) { return <div className={`metric-card ${accent ? 'accent' : ''}`}><div className="metric-top"><span className="metric-icon">{icon}</span><span className="metric-trend">{trend}</span></div><p>{label}</p><strong>{value}</strong></div>; }
 function PageIntro({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: React.ReactNode }) { return <div className="page-intro"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p>{description}</p></div>{action}</div>; }
 
@@ -409,7 +419,7 @@ function ClientsPage({ budgets, clients, search, setSearch, onNew, onEdit, onDel
 }
 function FilterBar({ search, setSearch, placeholder, children }: { search: string; setSearch: (value: string) => void; placeholder: string; children?: React.ReactNode }) { return <div className="toolbar filter-bar"><div className="search-box"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={placeholder} /></div><div className="filter-controls">{children}</div></div>; }
 function BudgetRows({ budgets }: { budgets: Budget[] }) { return <div className="budget-list">{budgets.map((budget) => <div className="budget-row" key={budget.id}><div className="quote-number">#{quoteCode(budget.quote_number)}</div><div className="budget-client"><strong>{clientName(budget)}</strong><small>{stairName(budget)} · {sizeLabel(budget)}</small></div><strong className="budget-total">{money(Number(budget.total))}</strong><Status status={budget.status} /></div>)}</div>; }
-function BudgetsPage({ budgets, search, setSearch, onNew, onEdit, onView, onDelete, onRefresh, showNotice, demoMode, demoUpdateBudgetStatus, clients, materials, stairTypes, sizes }: { budgets: Budget[]; search: string; setSearch: (value: string) => void; onNew: () => void; onEdit: (budget: Budget) => void; onView: (budget: Budget) => void; onDelete: (id: string) => void; onRefresh: () => Promise<void>; showNotice: (text: string) => void; demoMode: boolean; demoUpdateBudgetStatus: (id: string, status: string) => Promise<void>; clients: Client[]; materials: CatalogItem[]; stairTypes: CatalogItem[]; sizes: CatalogItem[] }) {
+function BudgetsPage({ schedule,budgets, search, setSearch, onNew, onEdit, onView, onDelete, onRefresh, showNotice, demoMode, demoUpdateBudgetStatus, clients, materials, stairTypes, sizes }: { schedule:Schedule; budgets: Budget[]; search: string; setSearch: (value: string) => void; onNew: () => void; onEdit: (budget: Budget) => void; onView: (budget: Budget) => void; onDelete: (id: string) => void; onRefresh: () => Promise<void>; showNotice: (text: string) => void; demoMode: boolean; demoUpdateBudgetStatus: (id: string, status: string) => Promise<void>; clients: Client[]; materials: CatalogItem[]; stairTypes: CatalogItem[]; sizes: CatalogItem[] }) {
   const [today,setToday]=useState(()=>dayBR());
   useEffect(()=>{const timer=window.setInterval(()=>setToday(dayBR()),60000);return ()=>window.clearInterval(timer);},[]);
   const [statusFilter, setStatusFilter] = useState('todos');
@@ -417,9 +427,10 @@ function BudgetsPage({ budgets, search, setSearch, onNew, onEdit, onView, onDele
   const [sizeFilter, setSizeFilter] = useState('todos');
   const { sortCol, sortDir, toggle } = useSort('created_at', 'desc');
   const updateStatus = async (id: string, status: string) => {
-    if (demoMode) { await demoUpdateBudgetStatus(id, status); showNotice('Status atualizado.'); return; }
+    const offer=()=>{const b=budgets.find(x=>x.id===id);if(b&&status==='aprovado')schedule.ask({...b,status});else showNotice('Status atualizado.');};
+    if (demoMode) { await demoUpdateBudgetStatus(id, status); offer(); return; }
     const { error } = await supabase.from('budgets').update({ status }).eq('id', id);
-    if (!error) { await onRefresh(); showNotice('Status atualizado.'); }
+    if (!error) { await onRefresh(); offer(); } else showNotice('Não foi possível alterar o status.');
   };
   const filtered = budgets.filter((budget) => {
     const matchesStatus = statusFilter === 'todos' || budget.status === statusFilter;
@@ -438,7 +449,7 @@ function BudgetsPage({ budgets, search, setSearch, onNew, onEdit, onView, onDele
     else if (sortCol === 'status') cmp = a.status.localeCompare(b.status);
     return sortDir === 'asc' ? cmp : -cmp;
   });
-  return <><PageIntro eyebrow="Propostas comerciais" title="Orçamentos" description="Crie propostas detalhadas e acompanhe cada oportunidade." action={<button className="primary-button" onClick={onNew}><Plus size={17} /> Novo orçamento</button>} /><div className="surface-panel"><FilterBar search={search} setSearch={setSearch} placeholder="Buscar por número, cliente, valor, tipo ou tamanho..."><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="filter-select"><option value="todos">Todos os status</option><option value="pendente">Pendente</option><option value="aprovado">Aprovado</option><option value="recusado">Recusado</option></select><select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} className="filter-select"><option value="todos">Todos os tipos</option>{stairTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}</select><select value={sizeFilter} onChange={(event) => setSizeFilter(event.target.value)} className="filter-select"><option value="todos">Todos os tamanhos</option>{sizes.map((size) => <option key={size.id} value={size.id}>{size.label}</option>)}</select></FilterBar><div className="table-wrap"><table className="budget-table-grid"><thead><tr><SortHeader label="Nº" column="number" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Cliente" column="client" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Tipo de escada" column="type" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Tamanho" column="size" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Data" column="created_at" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Valor" column="total" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Status" column="status" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><th>Ações</th></tr></thead><tbody>{sorted.map((budget) => <tr key={budget.id}><td><strong className="quote-cell">#{quoteCode(budget.quote_number)}</strong></td><td><strong>{clientName(budget)}</strong><small className="quote-location">{clients.find(c=>c.id===budget.client_id)?.city}</small></td><td>{stairName(budget)}</td><td>{sizeLabel(budget)}</td><td className="muted-cell">{displayDay(dayBR(budget.created_at))}</td><td><strong>{money(Number(budget.total))}</strong></td><td><select value={budget.status} onChange={(event) => void updateStatus(budget.id, event.target.value)} className="status-select"><option value="pendente">Pendente</option><option value="aprovado">Aprovado</option><option value="recusado">Recusado</option></select><Deadline budget={budget} today={today}/></td><td><div className="row-actions"><button className="icon-button" title="Visualizar" onClick={() => onView(budget)}><Eye size={16} /></button><button className="icon-button" title="Editar" onClick={() => onEdit(budget)}><Pencil size={16} /></button><button className="icon-button" title="Gerar PDF" onClick={() => printBudgetPDF(budget, clients, materials)}><Download size={16} /></button><button className="icon-button danger" title="Excluir" onClick={() => onDelete(budget.id)}><Trash2 size={16} /></button></div></td></tr>)}</tbody></table>{sorted.length === 0 && <EmptyState icon={<FileText />} title="Nenhum orçamento encontrado" text="Ajuste os filtros ou crie sua primeira proposta." />}</div></div></>;
+  return <><PageIntro eyebrow="Propostas comerciais" title="Orçamentos" description="Crie propostas detalhadas e acompanhe cada oportunidade." action={<button className="primary-button" onClick={onNew}><Plus size={17} /> Novo orçamento</button>} /><div className="surface-panel"><FilterBar search={search} setSearch={setSearch} placeholder="Buscar por número, cliente, valor, tipo ou tamanho..."><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="filter-select"><option value="todos">Todos os status</option><option value="pendente">Pendente</option><option value="aprovado">Aprovado</option><option value="recusado">Recusado</option></select><select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} className="filter-select"><option value="todos">Todos os tipos</option>{stairTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}</select><select value={sizeFilter} onChange={(event) => setSizeFilter(event.target.value)} className="filter-select"><option value="todos">Todos os tamanhos</option>{sizes.map((size) => <option key={size.id} value={size.id}>{size.label}</option>)}</select></FilterBar><div className="table-wrap"><table className="budget-table-grid"><thead><tr><SortHeader label="Nº" column="number" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Cliente" column="client" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Tipo de escada" column="type" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Tamanho" column="size" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Data" column="created_at" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Valor" column="total" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><SortHeader label="Status" column="status" sortCol={sortCol} sortDir={sortDir} onSort={toggle} /><th>Ações</th></tr></thead><tbody>{sorted.map((budget) => <tr key={budget.id}><td><strong className="quote-cell">#{quoteCode(budget.quote_number)}</strong></td><td><strong>{clientName(budget)}</strong><small className="quote-location">{clients.find(c=>c.id===budget.client_id)?.city}</small></td><td>{stairName(budget)}</td><td>{sizeLabel(budget)}</td><td className="muted-cell">{displayDay(dayBR(budget.created_at))}</td><td><strong>{money(Number(budget.total))}</strong></td><td><select value={budget.status} onChange={(event) => void updateStatus(budget.id, event.target.value)} className="status-select"><option value="pendente">Pendente</option><option value="aprovado">Aprovado</option><option value="recusado">Recusado</option></select><Deadline budget={budget} today={today}/></td><td><div className="row-actions"> {budget.status==='aprovado'&&<button title="Agendar obra" className="icon-button" onClick={()=>schedule.book(budget)}><CalendarDays size={16}/></button>}<button className="icon-button" title="Visualizar" onClick={() => onView(budget)}><Eye size={16} /></button><button className="icon-button" title="Editar" onClick={() => onEdit(budget)}><Pencil size={16} /></button><button className="icon-button" title="Gerar PDF" onClick={() => printBudgetPDF(budget, clients, materials)}><Download size={16} /></button><button className="icon-button danger" title="Excluir" onClick={() => onDelete(budget.id)}><Trash2 size={16} /></button></div></td></tr>)}</tbody></table>{sorted.length === 0 && <EmptyState icon={<FileText />} title="Nenhum orçamento encontrado" text="Ajuste os filtros ou crie sua primeira proposta." />}</div></div></>;
 }
 function Status({ status }: { status: string }) { return <span className={`status ${status}`}><span />{status === 'aprovado' ? 'Aprovado' : status === 'recusado' ? 'Recusado' : 'Pendente'}</span>; }
 
@@ -938,16 +949,16 @@ function BudgetCustomer({ budgets,clients, value, choose}: { budgets:Budget[];cl
   </section>;
 }
 
-function BudgetModal({ days,budgets, kits, editing, clients, stairTypes, sizes, materials, onClose, onSaved, demoMode, demoSave, demoUpdate }: { days:number; budgets:Budget[]; kits: KitStore; editing: Budget | null; clients: Client[]; stairTypes: CatalogItem[]; sizes: CatalogItem[]; materials: CatalogItem[]; onClose: () => void; onSaved: () => void; demoMode: boolean; demoSave: (data: Terms & { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => Promise<void>; demoUpdate: (id: string, data: Terms & { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => Promise<void> }) {
-  const [clientId, setClientId] = useState(editing?.client_id ?? ''); const [typeId, setTypeId] = useState(editing?.stair_type_id ?? ''); const [sizeId, setSizeId] = useState(editing?.stair_size_id ?? ''); const [total, setTotal] = useState(editing ? String(editing.total) : ''); const [lines, setLines] = useState<BudgetLine[]>(editing?.budget_items ?? []); const [saving, setSaving] = useState(false);
+function BudgetModal({ origin,days,budgets, kits, editing, clients, stairTypes, sizes, materials, onClose, onSaved, demoMode, demoSave, demoUpdate }: { origin:Visit|null; days:number; budgets:Budget[]; kits: KitStore; editing: Budget | null; clients: Client[]; stairTypes: CatalogItem[]; sizes: CatalogItem[]; materials: CatalogItem[]; onClose: () => void; onSaved: () => void; demoMode: boolean; demoSave: (data: Terms & { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => Promise<void>; demoUpdate: (id: string, data: Terms & { client_id: string; stair_type_id: string | null; stair_size_id: string | null; total: number; lines: BudgetLine[] }) => Promise<void> }) {
+  const [clientId, setClientId] = useState(editing?.client_id ?? origin?.client_id ?? ''); const [typeId, setTypeId] = useState(editing?.stair_type_id ?? ''); const [sizeId, setSizeId] = useState(editing?.stair_size_id ?? ''); const [total, setTotal] = useState(editing ? String(editing.total) : ''); const [lines, setLines] = useState<BudgetLine[]>(editing?.budget_items ?? []); const [saving, setSaving] = useState(false);
   const addLine = () => setLines([...lines, { material_id: materials[0]?.id ?? '', material_name: materials[0]?.name ?? '', quantity: 1, unit_price: 0 }]);
   const updateLine = (index: number, field: keyof BudgetLine, value: string) => setLines(lines.map((line, itemIndex) => itemIndex === index ? { ...line, [field]: field === 'quantity' || field === 'unit_price' ? Number(value) : value, ...(field === 'material_id' ? { default_quantity: undefined, material_unit: undefined, material_description: undefined, material_name: materials.find((material) => material.id === value)?.name ?? '' } : {}) } : line));
   const [validity,setValidity]=useState(String(editing?.validity_days??days));
   const issueDay=dayBR(editing?.created_at);
   const valid=Number.isInteger(+validity) && +validity>0 && +validity<=3650;
   const endDay=valid?dueDay(issueDay,+validity):'';
-  const [same,setSame]=useState(editing?.same_address??true);
-  const [form,setForm]=useState(siteOf(editing?.same_address===false?editing.job_address:undefined));
+  const [same,setSame]=useState(editing?.same_address??!origin);
+  const [form,setForm]=useState(siteOf(editing?.same_address===false?editing.job_address:origin?.site));
   const {change,lookup,notice,loading,cepInput,numberInput}=usePostal(form,setForm);
   const customer=clients.find(c=>c.id===clientId);
   const original=editing?.client_id===clientId && editing?.same_address && editing?.job_address;
@@ -1097,3 +1108,296 @@ function ModalActions({ onClose, saving, editing, disabled }: { disabled?: boole
 function EmptyState({ icon, title, text }: { icon: React.ReactNode; title: string; text: string }) { return <div className="empty-state"><span>{icon}</span><strong>{title}</strong><p>{text}</p></div>; }
 
 export default App;
+
+const kinds = ['Visita técnica','Visita para orçamento','Execução de obra','Entrega de obra','Retorno / Manutenção','Compromisso interno'];
+const states = ['Agendado','Confirmado','Em andamento','Concluído','Reagendado','Cancelado'];
+const hues = ['#2563c9','#c55a0b','#7540bc','#098255','#946900','#586475'];
+const weekNames = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+const months = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+type Visit = {
+  id:string; kind:number; status:number; client_id:string|null; budget_id:string|null;
+  first_day:string; last_day:string; starts:string; ends:string; all_day:boolean;
+  site:Site; notes:string; reminder:number;
+};
+function newVisit(day:string):Visit {
+  return {id:'',kind:0,status:0,client_id:null,budget_id:null,first_day:day,last_day:day,
+    starts:'08:00',ends:'09:00',all_day:false,site:siteOf(),notes:'',reminder:60};
+}
+const activeVisit=(e:Visit)=>e.status!==3 && e.status!==5;
+const during=(e:Visit,a:string,b=a)=>e.first_day<=b && e.last_day>=a;
+const startTime=(e:Visit)=>e.all_day?'00:00':e.starts.slice(0,5);
+const endTime=(e:Visit)=>e.all_day?'24:00':e.ends.slice(0,5);
+const visitTime=(e:Visit)=>e.all_day?'Dia inteiro':startTime(e)+' – '+endTime(e);
+const stamp=(day:string,time:string)=>Date.parse(day+'T'+time.slice(0,5)+':00-03:00');
+const late=(e:Visit,now:number)=>activeVisit(e)&&stamp(e.last_day,endTime(e))<=now;
+const visitDates=(e:Visit)=>displayDay(e.first_day)+(e.last_day===e.first_day?'':' a '+displayDay(e.last_day));
+const dayOfWeek=(date:string)=>new Date(date+'T12:00Z').getUTCDay();
+const pad=(n:number)=>String(n).padStart(2,'0');
+const monthStart=(yr:number,mon:number)=>new Date(Date.UTC(yr,mon,1)).toISOString().slice(0,10);
+const daysFrom=(d:string,n:number)=>Array.from({length:n},(_,i)=>dueDay(d,i));
+function useSchedule(owner:string|undefined,demo:boolean,clients:Client[],budgets:Budget[]) {
+  const [events,setEvents]=useState<Visit[]>([]);
+  const [draft,edit]=useState<Visit|null>(null);
+  const [selected,inspect]=useState<Visit|null>(null);
+  const [offer,ask]=useState<Budget|null>(null);
+  const [busy,wait]=useState(false);
+  const [error,report]=useState('');
+  const [loadError,fail]=useState(false);
+  const [now,tick]=useState(Date.now);
+  const [date,pick]=useState(()=>dayBR());
+  const [mode,view]=useState('Mês');
+  const [filter,filterBy]=useState(-1);
+  const today=dayBR(new Date(now).toISOString());
+  useEffect(()=>{
+    const t=setInterval(()=>tick(Date.now()),30000);
+    return ()=>clearInterval(t);
+  },[]);
+  useEffect(()=>{
+    if(demo) return;
+    let alive=true;
+    setEvents([]);edit(null);inspect(null);ask(null);
+    if(!owner)return;
+    void supabase.from('appointments').select('*').then(({data,error})=>{
+      if(!alive)return;
+      fail(!!error);
+      if(data)setEvents(data as Visit[]);
+    });
+    return ()=>{alive=false;};
+  },[owner,demo]);
+  const sorted=[...events].sort((a,b)=>(a.first_day+startTime(a)).localeCompare(b.first_day+startTime(b)));
+  const reminders=sorted.filter(e=>activeVisit(e)&&e.reminder>0 && now>=stamp(e.first_day,startTime(e))-e.reminder*60000 && now<stamp(e.first_day,startTime(e)));
+  const client=(e:Visit)=>clients.find(c=>c.id===e.client_id);
+  const quote=(e:Visit)=>budgets.find(b=>b.id===e.budget_id);
+  const name=(e:Visit)=>client(e)?.name||e.notes||kinds[e.kind];
+  function open(e:Visit) {report('');inspect(null);edit(e);}
+  function book(b:Budget) {
+    ask(null);
+    open({...newVisit(today),kind:2,ends:'17:00',budget_id:b.id,client_id:b.client_id||null,
+      site:siteOf(b.job_address??clients.find(c=>c.id===b.client_id))});
+  }
+  async function save(e:Visit) {
+    if(busy)return;
+    if(e.first_day>e.last_day || startTime(e)>=endTime(e)) {report('Confira as datas e o horário final.');return;}
+    const collision=events.find(x=>x.id!==e.id && activeVisit(x) && during(x,e.first_day,e.last_day)
+      && startTime(e)<endTime(x) && endTime(e)>startTime(x));
+    const original=events.find(x=>x.id===e.id);
+    const changed=!original||!activeVisit(original)||visitDates(original)!==visitDates(e)||visitTime(original)!==visitTime(e);
+    if(changed&&activeVisit(e)&&collision&&!window.confirm('Conflito com '+name(collision)+' · '+visitDates(collision)+' · '+visitTime(collision)+'. Salvar mesmo assim?'))return;
+    wait(true);report('');
+    try {
+      let saved={...e,id:e.id||uid()};
+      if(!demo) {
+        const payload={kind:e.kind,status:e.status,starts:e.starts,ends:e.ends,first_day:e.first_day,last_day:e.last_day,
+          site:e.site,all_day:e.all_day,client_id:e.client_id,budget_id:e.budget_id,notes:e.notes,reminder:e.reminder};
+        const table=supabase.from('appointments');
+        const {data,error}=await (e.id?table.update(payload).eq('id',e.id):table.insert(payload)).select().single();
+        if(error||!data)throw error;
+        saved=data as Visit;
+      }
+      setEvents(old=>[...old.filter(x=>x.id!==saved.id),saved]);
+      edit(null);inspect(null);pick(saved.first_day);filterBy(-1);tick(Date.now());
+    } catch {report('Não foi possível salvar. Confira a conexão, o cliente e o orçamento.');}
+    finally {wait(false);}
+  }
+  async function remove(e:Visit) {
+    if(!window.confirm('Excluir este agendamento definitivamente? Para preservar o histórico, use o status Cancelado.'))return;
+    wait(true);
+    try {
+      if(!demo){
+        const {error}=await supabase.from('appointments').delete().eq('id',e.id).select('id').single();
+        if(error)throw error;
+      }
+      setEvents(old=>old.filter(x=>x.id!==e.id));inspect(null);
+    }catch{report('Falha ao excluir o agendamento.');}finally{wait(false);}
+  }
+  return {remove,sorted,clients,budgets,now,today,date,pick,mode,view,filter,filterBy,offer,ask,book,
+    reminders,client,quote,name,draft,edit,open,selected,inspect,save,busy,error,report,loadError};
+}
+type Schedule=ReturnType<typeof useSchedule>;
+
+function VisitList({s,rows,compact=false}:{s:Schedule;rows:Visit[];compact?:boolean}) {
+  return <div className="ag-list">{!rows.length && <p className="ag-empty">Nenhum compromisso neste período.</p>}
+    {rows.map(e=><button key={e.id} onClick={()=>{s.report('');s.inspect(e);}}>
+      <i style={{background:hues[e.kind]}}/>
+      <span><strong>{s.name(e)}</strong><small>{kinds[e.kind]} · {compact?displayDay(e.first_day).slice(0,5)+' · ':''}{visitTime(e)}</small>
+      {!compact && <small>{addressOf(e.site)}</small>}</span>
+      <em className={late(e,s.now)?'overdue':''}>{late(e,s.now)?'Atrasado':states[e.status]}</em>
+    </button>)}</div>;
+}
+function DiaryHome({s,go}:{s:Schedule;go:()=>void}) {
+  const blocks:[string,Visit[]][]=[
+    ['Agenda de hoje',s.sorted.filter(e=>during(e,s.today)&&e.status!==5).sort((a,b)=>startTime(a).localeCompare(startTime(b)))],
+    ['Próximos compromissos',s.sorted.filter(e=>activeVisit(e)&&e.first_day>s.today)],
+    ['Obras em andamento',s.sorted.filter(e=>e.kind===2&&e.status===2)],
+    ['Compromissos atrasados',s.sorted.filter(e=>late(e,s.now))],
+  ];
+  return <><div className="ag-row ag-intro"><h2>Agenda · {displayDay(s.today)}</h2>
+    <button className="text-button" onClick={go}>Ver calendário <ChevronRight size={16}/></button></div>
+    <div className="ag-home">{blocks.map(([title,rows])=><section key={title} className="surface-panel">
+      <h3>{title} <small>{rows.length}</small></h3><VisitList s={s} rows={rows.slice(0,4)} compact/>
+      {rows.length>4&&<button className="text-button" onClick={go}>Ver agenda</button>}
+    </section>)}</div></>;
+}
+function Agenda({s}:{s:Schedule}) {
+  const {mode,date,today}=s;
+  const year=Number(date.slice(0,4)), month=Number(date.slice(5,7))-1;
+  const first=monthStart(year,month), last=dueDay(monthStart(year,month+1),-1);
+  const sunday=dueDay(date,-dayOfWeek(date));
+  const from=mode==='Ano'?year+'-01-01':mode==='Mês'?first:mode==='Semana'?sunday:date;
+  const to=mode==='Ano'?year+'-12-31':mode==='Mês'?last:mode==='Semana'?dueDay(sunday,6):date;
+  const title=mode==='Ano'?year:mode==='Mês'?months[month]+' '+year:mode==='Semana'?displayDay(from)+' – '+displayDay(to):weekNames[dayOfWeek(date)]+', '+displayDay(date);
+  const matches=(e:Visit,k:number)=>k<0 || (k===3?e.status===3:e.kind===k && activeVisit(e));
+  const rows=s.sorted.filter(e=>during(e,from,to));
+  const visible=rows.filter(e=>matches(e,s.filter));
+  const onDay=(d:string)=>visible.filter(e=>during(e,d)).sort((a,b)=>startTime(a).localeCompare(startTime(b)));
+  function navigate(n:number){s.pick(mode==='Ano'?monthStart(year+n,month):mode==='Mês'?monthStart(year,month+n):dueDay(date,n*(mode==='Semana'?7:1)));}
+  function day(d:string){s.pick(d);s.view('Dia');}
+  return <>
+    <PageIntro eyebrow="Planejamento" title="Agenda" description="Escadas Gomes · Horário de Brasília" action={<button className="primary-button" onClick={()=>s.open(newVisit(date))}><Plus size={17}/> Novo agendamento</button>}/>
+    <div className="ag-count">{['Visitas técnicas','Orçamentos presenciais','Obras agendadas','Concluídos'].map((label,k)=>
+      <button key={label} style={{borderLeftColor:hues[k]}} aria-pressed={s.filter===k} onClick={()=>s.filterBy(s.filter===k?-1:k)}>
+        {label}<strong>{rows.filter(e=>matches(e,k)).length}</strong></button>)}</div>
+    <section className="surface-panel ag-panel">
+      <div className="ag-row"><div className="ag-row"><button className="icon-button" aria-label="Anterior" onClick={()=>navigate(-1)}><ChevronLeft size={18}/></button>
+        <h2>{title}</h2><button className="icon-button" aria-label="Próximo" onClick={()=>navigate(1)}><ChevronRight size={18}/></button>
+        <button className="outline-button small" onClick={()=>{s.pick(today);s.filterBy(-1);}}>Hoje</button></div>
+        <div className="ag-tabs">{['Ano','Mês','Semana','Dia'].map(v=><button key={v} aria-pressed={mode===v} onClick={()=>s.view(v)}>{v}</button>)}</div>
+      </div>
+      <div className="ag-key">{kinds.map((k,i)=><span key={k}><i style={{background:hues[i]}}/>{k}</span>)}
+      {s.filter>=0&&<button className="text-button" onClick={()=>s.filterBy(-1)}>Limpar filtro</button>}</div>
+      {mode==='Ano'&&<div className="ag-year">{months.map((m,i)=>{
+        const start=monthStart(year,i),end=dueDay(monthStart(year,i+1),-1);
+        const list=visible.filter(e=>during(e,start,end));
+        return <button key={m} onClick={()=>{s.pick(duringMonth(start,today)?today:start);s.view('Mês');}}>
+          <strong>{m}</strong><small>{list.length} compromisso(s)</small>
+          <div>{daysFrom(start,Number(end.slice(-2))).map(d=><i key={d} style={{background:list.some(e=>activeVisit(e)&&during(e,d))?'#be2835':'#eeeae7'}}/>)}</div>
+        </button>;
+      })}</div>}
+      {mode==='Mês'&&<div className="ag-month">
+        {weekNames.map(n=><b key={n}>{n}</b>)}
+        {daysFrom(dueDay(first,-dayOfWeek(first)),Math.ceil((dayOfWeek(first)+Number(last.slice(-2)))/7)*7).map(d=>{
+          const list=onDay(d);
+          return d<first||d>last?<div key={d} className="ag-blank"/>:<div key={d} onClick={ev=>{if(ev.target===ev.currentTarget)day(d);}} className={d===today?'ag-today':''}>
+            <button className="ag-num" aria-label={'Ver dia '+displayDay(d)} onClick={()=>day(d)}>{Number(d.slice(-2))}</button>
+            <button className="ag-add" aria-label={'Agendar em '+displayDay(d)} onClick={()=>s.open(newVisit(d))}>+</button>
+            {list.slice(0,3).map(e=><button key={e.id} title={kinds[e.kind]+' · '+s.name(e)+' · '+states[e.status]} aria-label={kinds[e.kind]+' '+s.name(e)+' '+displayDay(d)} className={'ag-item '+(e.status===5?'cancelled':'')} style={{color:hues[e.kind]}}
+              onClick={()=>{s.report('');s.inspect(e);}}><span>{e.all_day?'Dia':startTime(e)} </span>{s.name(e)}</button>)}
+            {list.length>3&&<button className="ag-more" onClick={()=>day(d)}>+{list.length-3}</button>}
+            {!list.length&&<button className="ag-free" aria-label={'Abrir dia '+displayDay(d)} onClick={()=>day(d)}/>}
+          </div>;
+        })}
+      </div>}
+      {(mode==='Semana'||mode==='Dia')&&daysFrom(from,mode==='Dia'?1:7).map(d=><div className="ag-day" key={d}>
+        <div className="ag-row"><button className="text-button" onClick={()=>day(d)}>{weekNames[dayOfWeek(d)]} · {displayDay(d)}</button>
+        <button className="outline-button small" onClick={()=>s.open(newVisit(d))}>+ Agendar</button></div>
+        <VisitList s={s} rows={onDay(d)}/></div>)}
+    </section>
+  </>;
+}
+function duringMonth(a:string,b:string){return a.slice(0,7)===b.slice(0,7);}
+function VisitForm({s,initial}:{s:Schedule;initial:Visit}) {
+  const [e,set]=useState(initial);
+  const [custom,setCustom]=useState(![0,60,1440,2880].includes(initial.reminder));
+  const [form,setForm]=useState(siteOf(initial.site));
+  const {change,lookup,notice,loading,cepInput,numberInput}=usePostal(form,setForm);
+  const patch=(data:Partial<Visit>)=>{s.report('');set({...e,...data});};
+  const close=()=>{if(!s.busy)s.edit(null);};
+  const choices=s.budgets.filter(b=>!e.client_id||b.client_id===e.client_id);
+  const linked=s.quote(e);
+  const customer=s.client(e);
+  function link(id:string) {
+    const b=s.budgets.find(x=>x.id===id);
+    const cid=b?.client_id??e.client_id;
+    patch({budget_id:b?.id??null,client_id:cid});
+    setForm(siteOf(b?.job_address??s.clients.find(c=>c.id===cid)));
+  }
+  return <ModalShell title={e.id?'Editar agendamento':'Novo agendamento'} subtitle="Escadas Gomes · Agenda única em horário de Brasília" onClose={close}>
+    <form className="ag-form" onSubmit={event=>{
+      event.preventDefault();
+      if(!e.client_id&&e.kind!==5){s.report('Selecione o cliente.');return;}
+      const moved=e.id && (initial.first_day!==e.first_day||initial.last_day!==e.last_day||startTime(initial)!==startTime(e)||endTime(initial)!==endTime(e));
+      void s.save({...e,site:form,status:moved && e.status===initial.status && activeVisit(e)?4:e.status});
+    }}>
+      <div className="form-grid">
+        <label>Compromisso<select disabled={loading} value={e.kind} onChange={ev=>(()=>{const kind=+ev.target.value;patch(kind===5?{kind,client_id:null,budget_id:null}:{kind});if(kind===5)setForm(siteOf());})()}>{kinds.map((k,i)=><option key={k} value={i}>{k}</option>)}</select></label>
+        <label>Status<select value={e.status} onChange={ev=>patch({status:+ev.target.value})}>{states.map((k,i)=><option key={k} value={i}>{k}</option>)}</select></label>
+      </div>
+      {e.kind!==5&&<><BudgetCustomer budgets={s.budgets} clients={s.clients} value={e.client_id||''} choose={id=>{
+        if(e.client_id!==id){if(loading){s.report('Aguarde a busca do CEP antes de trocar de cliente.');return;}patch({client_id:id,budget_id:null});setForm(siteOf(s.clients.find(c=>c.id===id)));}
+      }}/>
+      <label>Orçamento vinculado (opcional)<select value={e.budget_id||''} disabled={loading} onChange={ev=>link(ev.target.value)}>
+        <option value="">Sem vínculo</option>{choices.map(b=><option key={b.id} value={b.id}>#{quoteCode(b.quote_number)} · {clientName(b)} · {b.status}</option>)}
+      </select></label>
+      {linked&&<p className="form-hint">{stairName(linked)} · {sizeLabel(linked)} · {money(linked.total)}</p>}
+      {!customer&&!s.clients.length&&<p>Cadastre um cliente antes de agendar a visita.</p>}</>}
+      <div className="form-grid ag-dates">
+        <label>Data inicial<input type="date" required value={e.first_day} onChange={ev=>patch({first_day:ev.target.value,last_day:e.first_day===e.last_day||e.last_day<ev.target.value?ev.target.value:e.last_day})}/></label>
+        <label>Data final<input type="date" required min={e.first_day} value={e.last_day} onChange={ev=>patch({last_day:ev.target.value})}/></label>
+        {!e.all_day&&<><label>Início<input type="time" required value={e.starts.slice(0,5)} onChange={ev=>patch({starts:ev.target.value})}/></label>
+        <label>Fim<input type="time" required value={e.ends.slice(0,5)} onChange={ev=>patch({ends:ev.target.value})}/></label></>}
+      </div>
+      <label className="site-switch"><input type="checkbox" checked={e.all_day} onChange={ev=>patch({all_day:ev.target.checked})}/>Dia inteiro</label>
+      {e.first_day!==e.last_day&&<small>O mesmo horário será reservado em cada dia do período.</small>}
+      <div className="form-grid">
+        <label>Lembrete no sistema<select value={custom?-1:e.reminder} onChange={ev=>{setCustom(ev.target.value==='-1');patch({reminder:ev.target.value==='-1'?30:+ev.target.value});}}>
+          <option value="0">Sem lembrete</option><option value="60">1 hora antes</option><option value="1440">1 dia antes</option><option value="2880">2 dias antes</option><option value="-1">Personalizado</option>
+        </select></label>
+        {custom&&<label>Minutos antes<input type="number" required min="1" max="525600" value={e.reminder||''} onChange={ev=>patch({reminder:+ev.target.value})}/></label>}
+      </div>
+      <details open={!!form.street||e.kind!==5}><summary>Endereço do compromisso</summary>
+        <div className="form-grid client-fields">
+        <label>CEP
+          <input inputMode="numeric" ref={cepInput} autoComplete="postal-code" placeholder="00000-000"
+            value={form.postal_code} onChange={event => void lookup(event.currentTarget)} />
+        </label>
+        <label>Número<input ref={numberInput} value={form.number} onChange={(event) => change('number', event.target.value)} /></label>
+        <small className="wide" role="status">{notice} { !loading && (notice.startsWith('Falha') || notice.startsWith('CEP não')) &&
+          <button type="button" className="outline-button" onClick={() => cepInput.current && void lookup(cepInput.current)}>Tentar novamente</button>}
+        </small>
+        <label>Rua<input value={form.street} onChange={(event) => change('street', event.target.value)} placeholder="Rua, avenida ou rodovia" /></label>
+        <label>Bairro<input value={form.neighborhood} onChange={(event) => change('neighborhood', event.target.value)} /></label>
+        <label>Cidade<input value={form.city} onChange={(event) => change('city', event.target.value)} /></label>
+        <label>Estado<input value={form.state} onChange={(event) => change('state', event.target.value)} placeholder="UF" /></label>
+
+        </div>
+      </details>
+      <label>Observações<textarea rows={3} required={e.kind===5} value={e.notes} onChange={ev=>patch({notes:ev.target.value})} placeholder="Detalhes para a visita ou execução"/></label>
+      {s.error&&<p role="alert">{s.error}</p>}
+      <div className="modal-actions"><button type="button" className="outline-button" disabled={s.busy} onClick={close}>Cancelar</button>
+      <button className="primary-button" disabled={loading||s.busy}>Salvar agendamento</button></div>
+    </form>
+  </ModalShell>;
+}
+function ScheduleOverlay({s,see,create}:{s:Schedule;see:(b:Budget)=>void;create:(e:Visit)=>void}) {
+  if(s.offer)return <ModalShell title="Orçamento aprovado" subtitle={'#'+quoteCode(s.offer.quote_number)+' · '+clientName(s.offer)} onClose={()=>s.ask(null)}>
+    <p>Deseja agendar a execução desta obra?</p><div className="modal-actions">
+    <button className="outline-button" onClick={()=>s.ask(null)}>Agendar depois</button>
+    <button className="primary-button" onClick={()=>s.offer&&s.book(s.offer)}>Agendar agora</button></div></ModalShell>;
+  if(s.draft)return <VisitForm s={s} initial={s.draft}/>;
+  const e=s.selected;
+  if(!e)return null;
+  const c=s.client(e), b=s.quote(e), address=addressOf(e.site);
+  const phone=c?.phone?.replace(/\D/g,'')||'';
+  const msg='Olá, '+c?.name+'! Aqui é da Escadas Gomes. Podemos confirmar '+kinds[e.kind].toLowerCase()+' em '+visitDates(e)+' ('+visitTime(e)+')?';
+  const close=()=>{if(!s.busy)s.inspect(null);};
+  return <div className="modal-backdrop ag-overlay" onClick={close}><aside role="dialog" aria-modal="true" aria-label="Detalhes do compromisso" onClick={ev=>ev.stopPropagation()}>
+    <div className="ag-row"><strong style={{color:hues[e.kind]}}>{kinds[e.kind]}</strong><button aria-label="Fechar detalhes" className="icon-button" onClick={close}><X size={18}/></button></div>
+    <h2>{c?.name||'Escadas Gomes'}</h2>
+    {c&&<PersonTags client={c} budgets={s.budgets}/>}
+    <p>{states[e.status]}{late(e,s.now)?' · Atrasado':''}</p>
+    <section><small>Período</small><strong>{visitDates(e)}</strong><p>{visitTime(e)} · Escadas Gomes</p></section>
+    <section><small>Local e contato</small><strong>{address||'Endereço não informado'}</strong><p>{c?.phone}</p>
+    <div className="kit-actions">
+    {address&&<a className="outline-button small" target="_blank" rel="noreferrer" href={'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(address)}>Google Maps</a>}
+    {phone.length>=10&&<a className="outline-button small" target="_blank" rel="noreferrer" href={'https://wa.me/'+(phone.length>11?'':'55')+phone+'?text='+encodeURIComponent(msg)}>WhatsApp</a>}</div></section>
+    {b?<section><small>Orçamento #{quoteCode(b.quote_number)} · {b.status}</small><strong>{stairName(b)} · {sizeLabel(b)}</strong><p>{money(b.total)}</p>
+    <button className="text-button" onClick={()=>{close();see(b);}}>Ver orçamento</button></section>:c&&<button className="outline-button" onClick={()=>{close();create(e);}}>Criar orçamento</button>}
+    {e.notes&&<section><small>Observações</small><p>{e.notes}</p></section>}
+    {s.error&&<p role="alert">{s.error}</p>}
+    <div className="kit-actions"><button className="outline-button" onClick={()=>s.open(e)}>Editar</button>
+    <button className="outline-button" onClick={()=>s.open({...e,status:4})}>Reagendar</button>
+    {activeVisit(e)&&<button disabled={s.busy} className="primary-button" onClick={()=>void s.save({...e,status:3})}>Concluir</button>}</div>
+    <div className="kit-actions">{activeVisit(e)&&<button className="text-button" disabled={s.busy} onClick={()=>void s.save({...e,status:5})}>Cancelar compromisso</button>}
+    <button className="outline-button small" aria-label="Excluir agendamento" title="Excluir agendamento" disabled={s.busy} onClick={()=>void s.remove(e)}><Trash2 size={16}/> Excluir</button></div>
+  </aside></div>;
+}
