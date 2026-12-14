@@ -100,3 +100,19 @@
     font-size: 12px;
   }
 }
+
+summary .kit-sort {
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  margin-left: 6px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+summary .kit-sort:hover, summary .kit-sort:focus-visible { background: #fff1f2; }

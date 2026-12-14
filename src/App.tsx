@@ -17,6 +17,7 @@ import { Finance, Groups } from './Finance';
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays,
+  ArrowUpDown, ArrowDownAZ, ArrowDownZA,
   ArrowDown,
   ArrowUp,
   BarChart3,
@@ -2703,6 +2704,48 @@ function useKits(demo: boolean, owner?: string): KitStore {
   return { groups, issue, save, remove };
 }
 
+const materialNames = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
+
+function KitContents({ items, materials }: { items: Kit['items']; materials: CatalogItem[] }) {
+  const [order, setOrder] = useState(0);
+  const Icon = [ArrowUpDown, ArrowDownAZ, ArrowDownZA][order];
+  const action = ['Ordenar materiais de A a Z', 'Ordenar materiais de Z a A', 'Restaurar ordem original'][order];
+  const rows = items.map((item) => ({
+    ...item,
+    material: materials.find((m) => m.id === item.material_id),
+  }));
+  if (order) {
+    rows.sort((a, b) => (order === 1 ? 1 : -1) *
+      materialNames.compare(a.material?.name ?? '', b.material?.name ?? ''));
+  }
+  return (
+    <details>
+      <summary>
+        {items.length} {items.length === 1 ? 'material' : 'materiais'}
+        {items.length > 1 && (
+          <button
+            type="button"
+            className="kit-sort"
+            title={action}
+            aria-label={action}
+            onClick={(event) => {
+              event.preventDefault();
+              setOrder((order + 1) % 3);
+            }}
+          >
+            <Icon size={17} aria-hidden="true" />
+          </button>
+        )}
+      </summary>
+      {rows.map(({ material_id, material, quantity }) => (
+        <p key={material_id}>
+          {material?.name} · {quantity.toLocaleString('pt-BR')} {material?.unit}
+        </p>
+      ))}
+    </details>
+  );
+}
+
 function KitManager({
   kits,
   materials,
@@ -2852,21 +2895,7 @@ function KitManager({
                     remove={() => void run(() => kits.remove(g))}
                   />
                 </div>
-                <details>
-                  <summary>
-                    {g.items.length}{' '}
-                    {g.items.length === 1 ? 'material' : 'materiais'}
-                  </summary>
-                  {g.items.map((item) => {
-                    const m = materials.find((x) => x.id === item.material_id);
-                    return (
-                      <p key={item.material_id}>
-                        {m?.name} · {item.quantity.toLocaleString('pt-BR')}{' '}
-                        {m?.unit}
-                      </p>
-                    );
-                  })}
-                </details>
+                <KitContents items={g.items} materials={materials} />
               </article>
             ))}
         </section>
@@ -4635,16 +4664,7 @@ function BudgetModal({
               </small>
               <br />
               <strong>{g.name}</strong>
-              <details>
-                <summary>{g.items.length} materiais</summary>
-                {g.items.map((it) => (
-                  <p key={it.material_id}>
-                    {materials.find((m) => m.id === it.material_id)?.name} ·{' '}
-                    {it.quantity.toLocaleString('pt-BR')}{' '}
-                    {materials.find((m) => m.id === it.material_id)?.unit}
-                  </p>
-                ))}
-              </details>
+              <KitContents items={g.items} materials={materials} />
             </div>
             <div className="kit-actions">
               <button
