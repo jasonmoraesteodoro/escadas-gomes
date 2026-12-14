@@ -1,5 +1,6 @@
-import { Commissions, type Partner } from './Commissions';
-import { useEffect, useState, Fragment } from 'react';
+import type { Kind, Group, Sub, Entry, Ledger } from './ledger';
+import { Commissions } from './Commissions';
+import { useState, Fragment } from 'react';
 import {
   Plus,
   Copy,
@@ -14,22 +15,6 @@ import {
   ArrowUpRight,
   ArrowDownRight,
 } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
-type Kind = 'receita' | 'despesa';
-type Group = { id: string; name: string; kind: Kind; in_dre: boolean };
-type Sub = { id: string; name: string; category_id: string };
-type Entry = {
-  commission_id?: string | null;
-  method?: string;
-  id: string;
-  description: string;
-  kind: Kind;
-  category_id: string | null;
-  subcategory_id: string | null;
-  amount: number;
-  occurred_on: string;
-  settled: boolean;
-};
 const monthNames = [
   'Janeiro',
   'Fevereiro',
@@ -79,169 +64,6 @@ const subName = (g: Sub[], id: string | null) =>
   g.find((x) => x.id === id)?.name || 'Sem subgrupo';
 const byName = (a: { name: string }, b: { name: string }) =>
   a.name.localeCompare(b.name, 'pt-BR');
-type Data = {
-  partners: Partner[];
-  groups: Group[];
-  subs: Sub[];
-  entries: Entry[];
-};
-const empty: Data = { partners: [], groups: [], subs: [], entries: [] };
-async function readAll(table: string, columns: string) {
-  const rows: unknown[] = [];
-  for (;;) {
-    const { data, error } = await supabase
-      .from(table)
-      .select(columns)
-      .order('id')
-      .range(rows.length, rows.length + 499);
-    if (error) throw error;
-    rows.push(...data);
-    if (data.length < 500) return rows;
-  }
-}
-export function useLedger(owner?: string, demo?: Data) {
-  const [data, set] = useState<Data>(demo || empty);
-  const [error, report] = useState('');
-  const [busy, wait] = useState(false);
-  const [ready, loaded] = useState(!!demo);
-  useEffect(() => {
-    if (demo) return;
-    let active = true;
-    set(empty);
-    loaded(false);
-    report('');
-    if (!owner) return;
-    void Promise.all([
-      readAll('financial_categories', 'id,name,kind,in_dre'),
-      readAll('financial_subcategories', 'id,name,category_id'),
-      readAll(
-        'financial_transactions',
-        'id,description,kind,category_id,subcategory_id,amount,occurred_on,settled,commission_id,method',
-      ),
-      readAll('partners', 'id,name,phone,role,pix,client_id,rate,fixed,active'),
-    ])
-      .then(([groups, subs, entries, partners]) => {
-        if (active) {
-          set({ groups, subs, entries, partners } as Data);
-          loaded(true);
-        }
-      })
-      .catch(() => {
-        if (active)
-          report(
-            'Não foi possível carregar o financeiro. Confira a migração e a conexão.',
-          );
-      });
-    return () => {
-      active = false;
-    };
-  }, [owner, demo]);
-  async function write<K extends keyof Data>(
-    key: K,
-    row: Data[K][number],
-    remove = false,
-  ) {
-    if (busy || !ready) return false;
-    if (
-      remove &&
-      key !== 'entries' &&
-      (data.entries.some((t) =>
-        key === 'groups'
-          ? t.category_id === row.id
-          : t.subcategory_id === row.id,
-      ) ||
-        (key === 'groups' && data.subs.some((x) => x.category_id === row.id)))
-    ) {
-      report(
-        'Este cadastro tem vínculos. Reclassifique as movimentações e remova os subgrupos antes de excluir.',
-      );
-      return false;
-    }
-    if (remove && !window.confirm('Excluir este registro definitivamente?'))
-      return false;
-    wait(true);
-    report('');
-    try {
-      let saved = {
-        ...row,
-        id:
-          row.id ||
-          (crypto.randomUUID?.() ?? 'demo-' + Date.now() + Math.random()),
-      };
-      if (!demo) {
-        const { id, ...payload } = row;
-        const table = supabase.from(
-          {
-            partners: 'partners',
-            entries: 'financial_transactions',
-            groups: 'financial_categories',
-            subs: 'financial_subcategories',
-          }[key],
-        );
-        const { data: result, error } = await (
-          remove
-            ? table.delete().eq('id', id)
-            : id
-              ? table.update(payload).eq('id', id)
-              : table.insert(payload)
-        )
-          .select()
-          .single();
-        if (error || !result) throw error;
-        saved = result;
-      }
-      if ('commission_id' in saved && saved.commission_id) {
-        if (data.entries.some((x) => x.commission_id === saved.commission_id))
-          throw Error();
-        const group = {
-          name: 'Despesas comerciais',
-          id: saved.category_id || 'commission',
-          kind: 'despesa' as const,
-          in_dre: true,
-        };
-        const sub = {
-          name: 'Comissões por indicação',
-          id: saved.subcategory_id || 'referral',
-          category_id: group.id,
-        };
-        saved.category_id = group.id;
-        saved.subcategory_id = sub.id;
-        set((old) => ({
-          ...old,
-          groups: old.groups.some((x) => x.id === group.id)
-            ? old.groups
-            : [...old.groups, group],
-          subs: old.subs.some((x) => x.id === sub.id)
-            ? old.subs
-            : [...old.subs, sub],
-        }));
-      }
-      set((old) => ({
-        ...old,
-        [key]: [
-          ...old[key].filter((x) => x.id !== row.id),
-          ...(remove ? [] : [saved]),
-        ],
-      }));
-      return true;
-    } catch {
-      report('Falha ao gravar. Confira os vínculos e tente novamente.');
-      return false;
-    } finally {
-      wait(false);
-    }
-  }
-  return {
-    ...data,
-    isPaid: (id: string) => data.entries.some((t) => t.commission_id === id),
-    write,
-    busy,
-    error,
-    report,
-    ready,
-  };
-}
-type Ledger = ReturnType<typeof useLedger>;
 function Popup({
   title,
   close,
@@ -771,7 +593,7 @@ function Charts({ rows, f, cols, year }: Report & { year: string }) {
         <div className="fin-head">
           <h2>Receitas e despesas (R$) · {year}</h2>
           <span className="fin-legend">
-            <b className="plus">● Receitas</b>　
+            <b className="plus">● Receitas</b>
             <b className="minus">● Despesas</b>
           </span>
         </div>

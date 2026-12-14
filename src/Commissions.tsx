@@ -1,38 +1,15 @@
-import { createContext, useContext, useState } from 'react';
-import type { useLedger } from './Finance';
+import {
+  Referrals,
+  initial,
+  type Referral,
+  type Partner,
+  type Quote,
+  type Terms,
+} from './referrals';
+import { useContext, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import './commissions.css';
 
-type Terms = { fixed: boolean; rate: number };
-export type Partner = Terms & {
-  id: string;
-  name: string;
-  role: string;
-  phone: string;
-  pix: string;
-  active: boolean;
-  client_id: string | null;
-};
-export type Referral = Terms & {
-  partner_id: string | null;
-  received?: boolean;
-};
-type Quote = Partial<Referral> & {
-  id: string;
-  quote_number: number;
-  status: string;
-  total: number;
-  created_at: string;
-  clients: { name: string }[] | null;
-};
-type State = {
-  f: ReturnType<typeof useLedger>;
-  clients: { id: string; name: string; phone?: string }[];
-  budgets: Quote[];
-  demo: boolean;
-  confirm: (id: string) => void;
-};
-export const Referrals = createContext<State>(null!);
 const cash = (n: number) =>
   n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const today = () =>
@@ -45,11 +22,6 @@ const fee = (q: Partial<Referral> & { total: number }) =>
     : Math.round(
         (Math.round(q.total * 100) * Math.round((q.rate || 0) * 100)) / 10000,
       ) / 100;
-export const initial = (q?: Partial<Referral> | null): Referral => ({
-  partner_id: q?.partner_id || null,
-  fixed: q?.fixed || false,
-  rate: q?.rate || 0,
-});
 function Rate<T extends Terms>({
   value: v,
   set,
@@ -651,8 +623,4 @@ export function Commissions() {
       )}
     </div>
   );
-}
-export function usePaid(id?: string) {
-  const { f } = useContext(Referrals);
-  return !!id && f.isPaid(id);
 }

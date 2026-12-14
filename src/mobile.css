@@ -50,3 +50,7 @@
   .material-line input,.material-line select{padding:10px 7px;font-size:12px}
   .toast{left:14px;right:14px;bottom:82px;justify-content:center;text-align:center}
 }
+
+.dev-tag{background:#fff2cf;color:#754300;border:1px solid #e9c470;border-radius:20px;font-size:12px;padding:6px 10px;margin-right:auto;white-space:nowrap}
+@media(max-width:760px){.topbar:has(.dev-tag) .mobile-title{display:none}.dev-tag{font-size:10px;padding:5px 7px}}
+@media print{.dev-tag{display:none}}
