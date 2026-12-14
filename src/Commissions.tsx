@@ -1,3 +1,5 @@
+import { ActionsBar, Lookup, Repeat } from './Records';
+import { useRegistry, again, matches } from './registry';
 import {
   Referrals,
   initial,
@@ -82,8 +84,26 @@ function Dialog({
   );
 }
 export function Partners() {
-  const { f, clients } = useContext(Referrals);
+  const { f, clients, budgets } = useContext(Referrals);
   const [p, set] = useState<Partner | null>(null);
+  const [query, search] = useState('');
+  const { notify, inactive } = useRegistry();
+  const clone = (x: Partner): Partner => ({
+    id: '',
+    active: true,
+    rate: x.rate,
+    fixed: x.fixed,
+    role: x.role,
+    name: '',
+    phone: '',
+    pix: '',
+    client_id: null,
+  });
+  async function remove(x: Partner) {
+    if (budgets.some((b) => b.partner_id === x.id))
+      return notify('Existe um orçamento vinculado. Inative o indicador.');
+    if (await f.write('partners', x, true)) notify('Indicador excluído.');
+  }
   return (
     <section className="fin referrals">
       <div className="fin-head">
@@ -116,25 +136,60 @@ export function Partners() {
           orçamento.
         </p>
       )}
-      {f.partners.map((x) => (
-        <div key={x.id} className="fin-head fin-box">
-          <strong>{x.name}</strong>
-          <span>
-            {x.role} · {x.active ? 'Ativo' : 'Inativo'} ·{' '}
-            {x.fixed ? cash(x.rate) : x.rate + '%'}
-          </span>
-          <button className="outline-button small" onClick={() => set(x)}>
-            Editar
-          </button>
-        </div>
-      ))}
+      <Lookup label="Pesquisar indicadores" value={query} set={search} />
+      {f.partners
+        .filter((x) => matches(query, x.name, x.phone, x.role))
+        .map((x) => (
+          <div key={x.id} className="fin-head fin-box">
+            <strong>{x.name}</strong>
+            <span>
+              {x.role} · {x.active ? 'Ativo' : 'Inativo'} ·{' '}
+              {x.fixed ? cash(x.rate) : x.rate + '%'}
+            </span>
+            <ActionsBar
+              id={x.id}
+              name={x.name}
+              active={x.active}
+              change={async () => {
+                if (
+                  confirm(
+                    (x.active ? 'Inativar' : 'Reativar') + ' “' + x.name + '”?',
+                  ) &&
+                  (await f.write('partners', { ...x, active: !x.active }))
+                )
+                  notify('Situação atualizada.');
+              }}
+              details={{
+                Tipo: x.role,
+                Telefone: x.phone,
+                Pix: x.pix,
+                Comissão: x.fixed ? cash(x.rate) : x.rate + '%',
+              }}
+              edit={() => {
+                f.report('');
+                set(x);
+              }}
+              copy={() => {
+                f.report('');
+                set(clone(x));
+              }}
+              remove={() => remove(x)}
+            />
+          </div>
+        ))}
       {p && (
         <Dialog title="Cadastro do indicador" close={() => set(null)}>
           <form
             className="form-grid"
             onSubmit={async (e) => {
               e.preventDefault();
-              if (await f.write('partners', p)) set(null);
+              const repeat = again(e);
+              if (!p.name.trim())
+                return f.report('Informe o nome do indicador.');
+              if (await f.write('partners', p)) {
+                notify('Indicador salvo com sucesso.');
+                set(repeat ? clone(p) : null);
+              }
             }}
           >
             <label>
@@ -172,11 +227,15 @@ export function Partners() {
                   }}
                 >
                   <option value="">Preencher manualmente</option>
-                  {clients.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
+                  {clients
+                    .filter(
+                      (c) => !inactive.includes(c.id) || p.client_id === c.id,
+                    )
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
                 </select>
               </label>
             )}
@@ -217,6 +276,15 @@ export function Partners() {
             <button className="primary-button" disabled={f.busy}>
               Salvar indicador
             </button>
+            <button
+              type="button"
+              className="outline-button"
+              disabled={f.busy}
+              onClick={() => set(null)}
+            >
+              Cancelar
+            </button>
+            {!p.id && <Repeat disabled={f.busy} />}
           </form>
         </Dialog>
       )}

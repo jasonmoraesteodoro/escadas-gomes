@@ -95,7 +95,12 @@ export function useLedger(owner?: string, demo?: Data) {
       );
       return false;
     }
-    if (remove && !window.confirm('Excluir este registro definitivamente?'))
+    if (
+      remove &&
+      !window.confirm(
+        'Excluir “' + ('name' in row ? row.name : row.description) + '”?',
+      )
+    )
       return false;
     wait(true);
     report('');
@@ -169,8 +174,57 @@ export function useLedger(owner?: string, demo?: Data) {
       wait(false);
     }
   }
+  async function copyCategory(
+    source: string,
+    name: string,
+    children: boolean,
+    in_dre: boolean,
+  ) {
+    if (busy || !ready) return false;
+    wait(true);
+    report('');
+    try {
+      const original = data.groups.find((g) => g.id === source);
+      if (!original) return false;
+      let group = { ...original, name, in_dre, id: crypto.randomUUID() };
+      let subs = children
+        ? data.subs
+            .filter((x) => x.category_id === source)
+            .map((x) => ({
+              id: crypto.randomUUID(),
+              name: x.name,
+              category_id: group.id,
+            }))
+        : [];
+      if (!demo) {
+        const { data: result, error } = await supabase.rpc('copy_category', {
+          source_id: source,
+          new_name: name,
+          with_children: children,
+          include_dre: in_dre,
+        });
+        if (error || !result) throw error;
+        group = result.group;
+        subs = result.subs;
+      }
+      set((old) => ({
+        ...old,
+        groups: [...old.groups, group],
+        subs: [...old.subs, ...subs],
+      }));
+      return true;
+    } catch {
+      report(
+        'Não foi possível duplicar a categoria. Confira o nome e tente novamente.',
+      );
+      return false;
+    } finally {
+      wait(false);
+    }
+  }
   return {
     ...data,
+    copyCategory,
     isPaid: (id: string) => data.entries.some((t) => t.commission_id === id),
     write,
     busy,

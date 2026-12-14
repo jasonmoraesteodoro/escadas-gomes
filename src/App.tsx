@@ -1,3 +1,7 @@
+import { ActionsBar, Lookup, Repeat } from './Records';
+import { useRegistry, again, copyName, matches } from './registry';
+import { Registry, useRecords } from './registry';
+import { FormGuard, Profile } from './Records';
 import {
   development,
   preview,
@@ -425,6 +429,13 @@ function App() {
   const [search, setSearch] = useState('');
 
   const [notice, setNotice] = useState('');
+  const timer = useRef<number>();
+  const showNotice = (text: string) => {
+    setNotice(text);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setNotice(''), 3500);
+  };
+  const records = useRecords(session?.user.id, showNotice);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
   const [viewingBudget, setViewingBudget] = useState<Budget | null>(null);
   const [editingBudget, setEditingBudget] = useState<Budget | null>(null);
@@ -577,10 +588,6 @@ function App() {
     setCatalogKind(kind);
     setEditingCatalogItem(null);
     setModal('catalog');
-  };
-  const showNotice = (text: string) => {
-    setNotice(text);
-    window.setTimeout(() => setNotice(''), 3500);
   };
 
   const recentBudgets = budgets.slice(0, 3);
@@ -820,13 +827,29 @@ function App() {
       showNotice('Existe um compromisso vinculado. Verifique a agenda.');
       return;
     }
-    if (!window.confirm('Tem certeza que deseja excluir este cliente?')) return;
+    if (
+      budgets.some((b) => b.client_id === id) ||
+      ledger.partners.some((x) => x.client_id === id)
+    )
+      return showNotice(
+        'Existe um vínculo. Inative o cliente para manter o histórico.',
+      );
+    if (
+      !confirm(
+        'Excluir o cliente “' + clients.find((c) => c.id === id)?.name + '”?',
+      )
+    )
+      return;
     if (demoMode) {
       await demoDeleteClient(id);
       showNotice('Cliente excluído.');
       return;
     }
     const { error } = await supabase.from('clients').delete().eq('id', id);
+    if (error)
+      return showNotice(
+        'Não foi possível excluir o cliente. Verifique os vínculos.',
+      );
     if (!error) {
       await loadData();
       showNotice('Cliente excluído.');
@@ -863,13 +886,27 @@ function App() {
       showNotice('Remova este item dos grupos antes de excluir.');
       return;
     }
-    if (!window.confirm('Tem certeza que deseja excluir este item?')) return;
+    if (
+      budgets.some(
+        (b) =>
+          b.stair_size_id === id ||
+          b.stair_type_id === id ||
+          b.budget_items?.some((i) => i.material_id === id),
+      )
+    )
+      return showNotice('Existe um orçamento vinculado. Inative o cadastro.');
+    const old = [...materials, ...sizes, ...stairTypes].find(
+      (x) => x.id === id,
+    );
+    if (!confirm('Excluir “' + (old?.name || old?.label) + '”?')) return;
     if (demoMode) {
       await demoDeleteCatalogItem(kind, id);
       showNotice('Item excluído.');
       return;
     }
     const { error } = await supabase.from(kind).delete().eq('id', id);
+    if (error)
+      return showNotice('Não foi possível excluir. Verifique os vínculos.');
     if (!error) {
       await loadData();
       showNotice('Item excluído.');
@@ -901,386 +938,410 @@ function App() {
   };
 
   return (
-    <Referrals.Provider
-      value={{
-        f: ledger,
-        clients,
-        budgets,
-        demo: demoMode,
-        confirm: (id) =>
-          setBudgets((old) =>
-            old.map((q) => (q.id === id ? { ...q, received: true } : q)),
-          ),
-      }}
-    >
-      <div className="app-shell">
-        <aside className="sidebar">
-          <div className="brand">
-            <span className="brand-mark logo-mark">
-              <img src="/assets/icons/image.png" alt="Logo Gomes" />
-            </span>
-            <span>
-              <strong>Escadas Gomes</strong>
-              <small>Controle de obras</small>
-            </span>
-          </div>
-          <nav className="main-nav">
-            <NavItem
-              icon={<LayoutDashboard size={18} />}
-              label="Dashboard"
-              active={view === 'dashboard'}
-              onClick={() => setView('dashboard')}
-            />
-            <NavItem
-              icon={<Users size={18} />}
-              label="Clientes"
-              active={view === 'clients'}
-              onClick={() => setView('clients')}
-            />
-            <NavItem
-              icon={<FileText size={18} />}
-              label="Orçamentos"
-              active={view === 'budgets'}
-              onClick={() => setView('budgets')}
-            />
-            <NavItem
-              icon={<CalendarDays size={18} />}
-              label="Agenda"
-              active={view === 'agenda'}
-              onClick={() => setView('agenda')}
-            />
-            <NavItem
-              icon={<CircleDollarSign size={18} />}
-              label="Financeiro"
-              active={view === 'finance'}
-              onClick={() => setView('finance')}
-            />
-          </nav>
-          <div className="sidebar-bottom">
-            <NavItem
-              icon={<Settings size={18} />}
-              label="Configurações"
-              active={view === 'settings'}
-              onClick={() => setView('settings')}
-            />
-            <button
-              className="logout"
-              onClick={() => {
-                if (demoMode) resetPreview();
-                else void supabase.auth.signOut({ scope: 'local' });
-              }}
-            >
-              <LogOut size={17} /> {demoMode ? 'Restaurar exemplos' : 'Sair'}
-            </button>
-          </div>
-        </aside>
-        <main className="main-content">
-          <header className="topbar">
-            {(development || preview) && (
-              <strong className="dev-tag" title="Ambiente de desenvolvimento">
-                DEV · Desenvolvimento
-              </strong>
-            )}
-            <div className="mobile-title">
-              <strong>{pageTitle(view)}</strong>
+    <Registry.Provider value={records}>
+      <FormGuard />
+      <Referrals.Provider
+        value={{
+          f: ledger,
+          clients,
+          budgets,
+          demo: demoMode,
+          confirm: (id) =>
+            setBudgets((old) =>
+              old.map((q) => (q.id === id ? { ...q, received: true } : q)),
+            ),
+        }}
+      >
+        <div className="app-shell">
+          <aside className="sidebar">
+            <div className="brand">
+              <span className="brand-mark logo-mark">
+                <img src="/assets/icons/image.png" alt="Logo Gomes" />
+              </span>
+              <span>
+                <strong>Escadas Gomes</strong>
+                <small>Controle de obras</small>
+              </span>
             </div>
-            <div className="topbar-actions">
-              <div className="topbar-dropdown-wrap">
-                <button
-                  className="icon-button"
-                  title="Notificações"
-                  onClick={() => {
-                    setNotifOpen(!notifOpen);
-                    setUserMenuOpen(false);
-                  }}
-                >
-                  <Bell size={18} />
-                  {notifications.length > 0 && (
-                    <span className="notif-badge">{notifications.length}</span>
-                  )}
-                </button>
-                {notifOpen && (
-                  <div
-                    className="dropdown-panel"
-                    onClick={(e) => e.stopPropagation()}
+            <nav className="main-nav">
+              <NavItem
+                icon={<LayoutDashboard size={18} />}
+                label="Dashboard"
+                active={view === 'dashboard'}
+                onClick={() => setView('dashboard')}
+              />
+              <NavItem
+                icon={<Users size={18} />}
+                label="Clientes"
+                active={view === 'clients'}
+                onClick={() => setView('clients')}
+              />
+              <NavItem
+                icon={<FileText size={18} />}
+                label="Orçamentos"
+                active={view === 'budgets'}
+                onClick={() => setView('budgets')}
+              />
+              <NavItem
+                icon={<CalendarDays size={18} />}
+                label="Agenda"
+                active={view === 'agenda'}
+                onClick={() => setView('agenda')}
+              />
+              <NavItem
+                icon={<CircleDollarSign size={18} />}
+                label="Financeiro"
+                active={view === 'finance'}
+                onClick={() => setView('finance')}
+              />
+            </nav>
+            <div className="sidebar-bottom">
+              <NavItem
+                icon={<Settings size={18} />}
+                label="Configurações"
+                active={view === 'settings'}
+                onClick={() => setView('settings')}
+              />
+              <button
+                className="logout"
+                onClick={() => {
+                  if (demoMode) resetPreview();
+                  else void supabase.auth.signOut({ scope: 'local' });
+                }}
+              >
+                <LogOut size={17} /> {demoMode ? 'Restaurar exemplos' : 'Sair'}
+              </button>
+            </div>
+          </aside>
+          <main className="main-content">
+            <header className="topbar">
+              {(development || preview) && (
+                <strong className="dev-tag" title="Ambiente de desenvolvimento">
+                  DEV · Desenvolvimento
+                </strong>
+              )}
+              <div className="mobile-title">
+                <strong>{pageTitle(view)}</strong>
+              </div>
+              <div className="topbar-actions">
+                <div className="topbar-dropdown-wrap">
+                  <button
+                    className="icon-button"
+                    title="Notificações"
+                    onClick={() => {
+                      setNotifOpen(!notifOpen);
+                      setUserMenuOpen(false);
+                    }}
                   >
-                    <div className="dropdown-header">
-                      <strong>Notificações recentes</strong>
+                    <Bell size={18} />
+                    {notifications.length > 0 && (
+                      <span className="notif-badge">
+                        {notifications.length}
+                      </span>
+                    )}
+                  </button>
+                  {notifOpen && (
+                    <div
+                      className="dropdown-panel"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="dropdown-header">
+                        <strong>Notificações recentes</strong>
+                        <button
+                          className="dropdown-close"
+                          onClick={() => setNotifOpen(false)}
+                        >
+                          <X size={15} />
+                        </button>
+                      </div>
+                      {notifications.length === 0 ? (
+                        <p className="dropdown-empty">
+                          Nenhuma notificação no momento.
+                        </p>
+                      ) : (
+                        <div className="notif-list">
+                          {notifications.map((n) => (
+                            <div key={n.id} className={`notif-item ${n.tone}`}>
+                              <span className="notif-icon">
+                                {n.icon}
+                                <span className="notif-dot" />
+                              </span>
+                              <div>
+                                <strong>{n.title}</strong>
+                                <small>{n.text}</small>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <div className="topbar-dropdown-wrap">
+                  <button
+                    className="user-chip"
+                    onClick={() => {
+                      setUserMenuOpen(!userMenuOpen);
+                      setNotifOpen(false);
+                    }}
+                  >
+                    <span className="avatar">
+                      {(session?.user.email?.[0] ?? 'E').toUpperCase()}
+                    </span>
+                    <span className="user-info">
+                      <strong>
+                        {session?.user.email?.split('@')[0] ?? 'escadasgomes'}
+                      </strong>
+                      <small>Administrador</small>
+                    </span>
+                    <ChevronDown size={16} />
+                  </button>
+                  {userMenuOpen && (
+                    <div
+                      className="dropdown-panel user-menu"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="dropdown-user-info">
+                        <span className="avatar large">
+                          {(session?.user.email?.[0] ?? 'E').toUpperCase()}
+                        </span>
+                        <div>
+                          <strong>
+                            {session?.user.email?.split('@')[0] ??
+                              'escadasgomes'}
+                          </strong>
+                          <small>{session?.user.email ?? ''}</small>
+                        </div>
+                      </div>
                       <button
-                        className="dropdown-close"
-                        onClick={() => setNotifOpen(false)}
+                        className="dropdown-item"
+                        onClick={() => {
+                          setView('settings');
+                          setUserMenuOpen(false);
+                        }}
                       >
-                        <X size={15} />
+                        <Settings size={16} /> Configurações
+                      </button>
+                      <button
+                        className="dropdown-item danger"
+                        onClick={() => {
+                          setUserMenuOpen(false);
+                          if (demoMode) resetPreview();
+                          else void supabase.auth.signOut({ scope: 'local' });
+                        }}
+                      >
+                        <LogOut size={16} />{' '}
+                        {demoMode ? 'Restaurar exemplos' : 'Sair da conta'}
                       </button>
                     </div>
-                    {notifications.length === 0 ? (
-                      <p className="dropdown-empty">
-                        Nenhuma notificação no momento.
-                      </p>
-                    ) : (
-                      <div className="notif-list">
-                        {notifications.map((n) => (
-                          <div key={n.id} className={`notif-item ${n.tone}`}>
-                            <span className="notif-icon">
-                              {n.icon}
-                              <span className="notif-dot" />
-                            </span>
-                            <div>
-                              <strong>{n.title}</strong>
-                              <small>{n.text}</small>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
-              <div className="topbar-dropdown-wrap">
+            </header>
+            <div className="page-container">
+              {schedule.loadError && (
+                <p className="ag-alert">
+                  Não foi possível carregar a agenda. Confira a conexão e a
+                  migração.
+                </p>
+              )}
+              {schedule.reminders.map((e) => (
                 <button
-                  className="user-chip"
-                  onClick={() => {
-                    setUserMenuOpen(!userMenuOpen);
-                    setNotifOpen(false);
-                  }}
+                  key={e.id}
+                  className="ag-alert"
+                  onClick={() => schedule.inspect(e)}
                 >
-                  <span className="avatar">
-                    {(session?.user.email?.[0] ?? 'E').toUpperCase()}
-                  </span>
-                  <span className="user-info">
-                    <strong>
-                      {session?.user.email?.split('@')[0] ?? 'escadasgomes'}
-                    </strong>
-                    <small>Administrador</small>
-                  </span>
-                  <ChevronDown size={16} />
+                  <Bell size={16} />
+                  {schedule.name(e)} · {kinds[e.kind]} ·{' '}
+                  {displayDay(e.first_day)} às {startTime(e)}
                 </button>
-                {userMenuOpen && (
-                  <div
-                    className="dropdown-panel user-menu"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <div className="dropdown-user-info">
-                      <span className="avatar large">
-                        {(session?.user.email?.[0] ?? 'E').toUpperCase()}
-                      </span>
-                      <div>
-                        <strong>
-                          {session?.user.email?.split('@')[0] ?? 'escadasgomes'}
-                        </strong>
-                        <small>{session?.user.email ?? ''}</small>
-                      </div>
-                    </div>
-                    <button
-                      className="dropdown-item"
-                      onClick={() => {
-                        setView('settings');
-                        setUserMenuOpen(false);
-                      }}
-                    >
-                      <Settings size={16} /> Configurações
-                    </button>
-                    <button
-                      className="dropdown-item danger"
-                      onClick={() => {
-                        setUserMenuOpen(false);
-                        if (demoMode) resetPreview();
-                        else void supabase.auth.signOut({ scope: 'local' });
-                      }}
-                    >
-                      <LogOut size={16} />{' '}
-                      {demoMode ? 'Restaurar exemplos' : 'Sair da conta'}
-                    </button>
-                  </div>
-                )}
-              </div>
+              ))}
+              {view === 'agenda' && <Agenda s={schedule} />}
+              {view === 'dashboard' && (
+                <Dashboard
+                  s={schedule}
+                  newQuote={() => {
+                    setView('budgets');
+                    setModal('budget');
+                  }}
+                  clients={clients}
+                  budgets={budgets}
+                  totalQuoted={totalQuoted}
+                  approved={approved}
+                  onNavigate={setView}
+                />
+              )}
+              {view === 'clients' && (
+                <ClientsPage
+                  budgets={budgets}
+                  clients={clients}
+                  search={search}
+                  setSearch={setSearch}
+                  onNew={() => {
+                    setEditingClient(null);
+                    setModal('client');
+                  }}
+                  onEdit={openEditClient}
+                  onDelete={deleteClient}
+                />
+              )}
+              {view === 'budgets' && (
+                <BudgetsPage
+                  schedule={schedule}
+                  budgets={filteredBudgets}
+                  search={search}
+                  setSearch={setSearch}
+                  onNew={() => {
+                    setEditingBudget(null);
+                    setModal('budget');
+                  }}
+                  onEdit={openEditBudget}
+                  onView={(budget) => {
+                    setViewingBudget(budget);
+                    setModal('budgetDetail');
+                  }}
+                  onDelete={deleteBudget}
+                  onRefresh={loadData}
+                  showNotice={showNotice}
+                  demoMode={demoMode}
+                  demoUpdateBudgetStatus={demoUpdateBudgetStatus}
+                  clients={clients}
+                  materials={materials}
+                  stairTypes={stairTypes}
+                  sizes={sizes}
+                />
+              )}
+              {view === 'finance' && <Finance f={ledger} demo={demoMode} />}
+              {view === 'settings' && (
+                <SettingsPage
+                  email={session?.user.email || ''}
+                  userId={session?.user.id}
+                  days={days}
+                  saveDays={saveDays}
+                  kits={kits}
+                  onOpenCatalog={openCatalog}
+                  onEditCatalogItem={openEditCatalogItem}
+                  onDeleteCatalogItem={deleteCatalogItem}
+                  showNotice={showNotice}
+                  demoMode={demoMode}
+                  stairTypes={stairTypes}
+                  sizes={sizes}
+                  materials={materials}
+                  ledger={ledger}
+                />
+              )}
             </div>
-          </header>
-          <div className="page-container">
-            {schedule.loadError && (
-              <p className="ag-alert">
-                Não foi possível carregar a agenda. Confira a conexão e a
-                migração.
-              </p>
-            )}
-            {schedule.reminders.map((e) => (
-              <button
-                key={e.id}
-                className="ag-alert"
-                onClick={() => schedule.inspect(e)}
-              >
-                <Bell size={16} />
-                {schedule.name(e)} · {kinds[e.kind]} · {displayDay(e.first_day)}{' '}
-                às {startTime(e)}
-              </button>
-            ))}
-            {view === 'agenda' && <Agenda s={schedule} />}
-            {view === 'dashboard' && (
-              <Dashboard
-                s={schedule}
-                newQuote={() => {
-                  setView('budgets');
-                  setModal('budget');
-                }}
-                clients={clients}
-                budgets={budgets}
-                totalQuoted={totalQuoted}
-                approved={approved}
-                onNavigate={setView}
-              />
-            )}
-            {view === 'clients' && (
-              <ClientsPage
-                budgets={budgets}
-                clients={clients}
-                search={search}
-                setSearch={setSearch}
-                onNew={() => {
-                  setEditingClient(null);
-                  setModal('client');
-                }}
-                onEdit={openEditClient}
-                onDelete={deleteClient}
-              />
-            )}
-            {view === 'budgets' && (
-              <BudgetsPage
-                schedule={schedule}
-                budgets={filteredBudgets}
-                search={search}
-                setSearch={setSearch}
-                onNew={() => {
-                  setEditingBudget(null);
-                  setModal('budget');
-                }}
-                onEdit={openEditBudget}
-                onView={(budget) => {
-                  setViewingBudget(budget);
-                  setModal('budgetDetail');
-                }}
-                onDelete={deleteBudget}
-                onRefresh={loadData}
-                showNotice={showNotice}
-                demoMode={demoMode}
-                demoUpdateBudgetStatus={demoUpdateBudgetStatus}
-                clients={clients}
-                materials={materials}
-                stairTypes={stairTypes}
-                sizes={sizes}
-              />
-            )}
-            {view === 'finance' && <Finance f={ledger} demo={demoMode} />}
-            {view === 'settings' && (
-              <SettingsPage
-                days={days}
-                saveDays={saveDays}
-                kits={kits}
-                onOpenCatalog={openCatalog}
-                onEditCatalogItem={openEditCatalogItem}
-                onDeleteCatalogItem={deleteCatalogItem}
-                showNotice={showNotice}
-                demoMode={demoMode}
-                stairTypes={stairTypes}
-                sizes={sizes}
-                materials={materials}
-                ledger={ledger}
-              />
-            )}
-          </div>
-        </main>
-        <ScheduleOverlay
-          s={schedule}
-          see={(b) => {
-            setViewingBudget(b);
-            setModal('budgetDetail');
-          }}
-          create={(e) => {
-            fromVisit(e);
-            setView('budgets');
-            setModal('budget');
-          }}
-        />
-        <MobileNav view={view} onChange={setView} />
-        {modal === 'client' && (
-          <ClientModal
-            editing={editingClient}
-            onClose={closeModal}
-            onSaved={() => {
-              closeModal();
-              if (!demoMode) void loadData();
-              showNotice(
-                editingClient
-                  ? 'Cliente atualizado com sucesso.'
-                  : 'Cliente cadastrado com sucesso.',
-              );
+          </main>
+          <ScheduleOverlay
+            s={schedule}
+            see={(b) => {
+              setViewingBudget(b);
+              setModal('budgetDetail');
             }}
-            demoMode={demoMode}
-            demoSave={demoSaveClient}
-            demoUpdate={demoUpdateClient}
-          />
-        )}
-        {modal === 'budget' && (
-          <BudgetModal
-            origin={origin}
-            days={days}
-            budgets={budgets}
-            kits={kits}
-            editing={editingBudget}
-            clients={clients}
-            stairTypes={stairTypes}
-            sizes={sizes}
-            materials={materials}
-            onClose={closeModal}
-            onSaved={() => {
-              closeModal();
-              if (!demoMode) void loadData();
-              showNotice(
-                editingBudget
-                  ? 'Orçamento atualizado com sucesso.'
-                  : 'Orçamento salvo com sucesso.',
-              );
+            create={(e) => {
+              fromVisit(e);
+              setView('budgets');
+              setModal('budget');
             }}
-            demoMode={demoMode}
-            demoSave={demoSaveBudget}
-            demoUpdate={demoUpdateBudget}
           />
-        )}
-        {modal === 'budgetDetail' && viewingBudget && (
-          <BudgetDetailModal
-            budgets={budgets}
-            budget={viewingBudget}
-            clients={clients}
-            materials={materials}
-            onClose={closeModal}
-            onPrint={(b) => printBudgetPDF(b, clients, materials)}
-          />
-        )}
-        {modal === 'catalog' && (
-          <CatalogModal
-            kind={catalogKind}
-            editing={editingCatalogItem}
-            onClose={closeModal}
-            onSaved={() => {
-              closeModal();
-              if (!demoMode) void loadData();
-              showNotice(
-                editingCatalogItem
-                  ? 'Cadastro atualizado com sucesso.'
-                  : 'Cadastro salvo com sucesso.',
-              );
-            }}
-            demoMode={demoMode}
-            demoSave={demoSaveCatalogItem}
-            demoUpdate={demoUpdateCatalogItem}
-          />
-        )}
-        {notice && (
-          <div className="toast">
-            <Check size={17} /> {notice}
-          </div>
-        )}
-      </div>
-    </Referrals.Provider>
+          <MobileNav view={view} onChange={setView} />
+          {modal === 'client' && (
+            <ClientModal
+              existing={clients}
+              refresh={() => {
+                if (!demoMode) void loadData();
+              }}
+              editing={editingClient}
+              onClose={closeModal}
+              onSaved={() => {
+                closeModal();
+                if (!demoMode) void loadData();
+                showNotice(
+                  editingClient?.id
+                    ? 'Cliente atualizado com sucesso.'
+                    : 'Cliente cadastrado com sucesso.',
+                );
+              }}
+              demoMode={demoMode}
+              demoSave={demoSaveClient}
+              demoUpdate={demoUpdateClient}
+            />
+          )}
+          {modal === 'budget' && (
+            <BudgetModal
+              origin={origin}
+              days={days}
+              budgets={budgets}
+              kits={kits}
+              editing={editingBudget}
+              clients={clients}
+              stairTypes={stairTypes}
+              sizes={sizes}
+              materials={materials}
+              onClose={closeModal}
+              onSaved={() => {
+                closeModal();
+                if (!demoMode) void loadData();
+                showNotice(
+                  editingBudget
+                    ? 'Orçamento atualizado com sucesso.'
+                    : 'Orçamento salvo com sucesso.',
+                );
+              }}
+              demoMode={demoMode}
+              demoSave={demoSaveBudget}
+              demoUpdate={demoUpdateBudget}
+            />
+          )}
+          {modal === 'budgetDetail' && viewingBudget && (
+            <BudgetDetailModal
+              budgets={budgets}
+              budget={viewingBudget}
+              clients={clients}
+              materials={materials}
+              onClose={closeModal}
+              onPrint={(b) => printBudgetPDF(b, clients, materials)}
+            />
+          )}
+          {modal === 'catalog' && (
+            <CatalogModal
+              kind={catalogKind}
+              existing={materials}
+              refresh={() => {
+                if (!demoMode) void loadData();
+              }}
+              editing={editingCatalogItem}
+              onClose={closeModal}
+              onSaved={() => {
+                closeModal();
+                if (!demoMode) void loadData();
+                showNotice(
+                  editingCatalogItem?.id
+                    ? 'Cadastro atualizado com sucesso.'
+                    : 'Cadastro salvo com sucesso.',
+                );
+              }}
+              demoMode={demoMode}
+              demoSave={demoSaveCatalogItem}
+              demoUpdate={demoUpdateCatalogItem}
+            />
+          )}
+          {notice && (
+            <div
+              role="status"
+              className={
+                'toast ' +
+                (/falha|não |existe|inative|remova|indisponível/i.test(notice)
+                  ? 'warn'
+                  : '')
+              }
+            >
+              <Check size={17} /> {notice}
+            </div>
+          )}
+        </div>
+      </Referrals.Provider>
+    </Registry.Provider>
   );
 }
 
@@ -1989,16 +2050,46 @@ function ClientsPage({
                     </td>
                     <td>
                       <div className="row-actions">
-                        <button
-                          className="icon-button"
-                          title="Editar"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onEdit(client);
+                        <ActionsBar
+                          id={client.id}
+                          name={client.name}
+                          details={{
+                            Tipo:
+                              client.person_type === 'fisica'
+                                ? 'Pessoa física'
+                                : 'Pessoa jurídica',
+                            Documento: formatDoc(client),
+                            RG: client.rg,
+                            Telefone: client.phone,
+                            Nascimento: client.birth_date
+                              ?.split('-')
+                              .reverse()
+                              .join('/'),
+                            Sexo: client.sex && sexLabel(client.sex),
+                            CEP: client.postal_code,
+                            Endereço: [
+                              client.street,
+                              client.number,
+                              client.neighborhood,
+                              client.city,
+                              client.state,
+                            ]
+                              .filter(Boolean)
+                              .join(' · '),
                           }}
-                        >
-                          <Pencil size={15} />
-                        </button>
+                          edit={() => onEdit(client)}
+                          copy={() =>
+                            onEdit({
+                              ...client,
+                              id: '',
+                              name: copyName(client.name),
+                              rg: '',
+                              cpf_cnpj: '',
+                            })
+                          }
+                          remove={() => onDelete(client.id)}
+                        />
+
                         {wa ? (
                           <a
                             className="icon-button whatsapp-btn"
@@ -2020,16 +2111,6 @@ function ClientsPage({
                             <MessageCircle size={15} />
                           </button>
                         )}
-                        <button
-                          className="icon-button danger"
-                          title="Excluir"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDelete(client.id);
-                          }}
-                        >
-                          <Trash2 size={15} />
-                        </button>
                       </div>
                     </td>
                   </tr>
@@ -2541,7 +2622,7 @@ type KitStore = {
   groups: Kit[];
   issue: string;
   save: (group: Kit) => Promise<void>;
-  remove: (group: Kit) => Promise<void>;
+  remove: (group: Kit) => Promise<boolean>;
 };
 function useKits(demo: boolean, owner?: string): KitStore {
   const [groups, setGroups] = usePreviewState<Kit[]>('Kits', []);
@@ -2606,7 +2687,7 @@ function useKits(demo: boolean, owner?: string): KitStore {
           '”? Os orçamentos salvos serão mantidos.',
       )
     )
-      return;
+      return false;
     if (!demo) {
       const { error } = await supabase
         .from('material_groups')
@@ -2617,6 +2698,7 @@ function useKits(demo: boolean, owner?: string): KitStore {
       if (error) throw new Error('Não foi possível excluir o grupo.');
     }
     setGroups((old) => old.filter((g) => g.id !== group.id));
+    return true;
   }
   return { groups, issue, save, remove };
 }
@@ -2634,16 +2716,25 @@ function KitManager({
   sizes: CatalogItem[];
   children: React.ReactNode;
 }) {
+  const [query, search] = useState('');
+  const { inactive, notify } = useRegistry();
+  const clone = (g: Kit) => ({
+    ...g,
+    id: '',
+    name: copyName(g.name),
+    items: g.items.map((i) => ({ ...i })),
+  });
   const [show, setShow] = useState(false);
   const [draft, edit] = useState<Kit | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, report] = useState('');
-  async function run(task: () => Promise<void>) {
+  async function run(task: () => Promise<void | boolean>, repeat = false) {
     setBusy(true);
     report('');
     try {
-      await task();
-      edit(null);
+      if ((await task()) === false) return;
+      notify(draft ? 'Grupo salvo com sucesso.' : 'Grupo excluído.');
+      edit(repeat && draft ? clone(draft) : null);
     } catch (e) {
       report(e instanceof Error ? e.message : 'Falha ao salvar.');
     } finally {
@@ -2651,7 +2742,9 @@ function KitManager({
     }
   }
   const next = materials.find(
-    (m) => !draft?.items.some((i) => i.material_id === m.id),
+    (m) =>
+      !inactive.includes(m.id) &&
+      !draft?.items.some((i) => i.material_id === m.id),
   );
   return (
     <>
@@ -2701,69 +2794,81 @@ function KitManager({
               ? 'Cadastre materiais individuais para começar.'
               : !kits.groups.length && 'Nenhum grupo cadastrado.')}
           {!draft && error && <p role="alert">{error}</p>}
-          {kits.groups.map((g) => (
-            <article key={g.id}>
-              <div className="kit-row">
-                <div>
-                  <strong>{g.name}</strong>
-                  <p>
-                    {[
-                      stairTypes.find((t) => t.id === g.stair_type_id)?.name,
-                      sizes.find((t) => t.id === g.stair_size_id)?.label,
-                      g.description,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </p>
-                </div>
-                <div className="kit-actions">
-                  <button
-                    disabled={busy}
-                    className="outline-button small"
-                    onClick={() => {
+          <Lookup
+            label="Pesquisar grupos e materiais"
+            value={query}
+            set={search}
+          />
+          {kits.groups
+            .filter((g) =>
+              matches(
+                query,
+                g.name,
+                g.description,
+                ...g.items.map(
+                  (i) => materials.find((m) => m.id === i.material_id)?.name,
+                ),
+              ),
+            )
+            .map((g) => (
+              <article key={g.id}>
+                <div className="kit-row">
+                  <div>
+                    <strong>{g.name}</strong>
+                    <p>
+                      {[
+                        stairTypes.find((t) => t.id === g.stair_type_id)?.name,
+                        sizes.find((t) => t.id === g.stair_size_id)?.label,
+                        g.description,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  </div>
+                  <ActionsBar
+                    id={g.id}
+                    name={g.name}
+                    details={{
+                      Descrição: g.description,
+                      Tipo: stairTypes.find((t) => t.id === g.stair_type_id)
+                        ?.name,
+                      Tamanho: sizes.find((t) => t.id === g.stair_size_id)
+                        ?.label,
+                      Materiais: g.items.map((i) => (
+                        <p key={i.material_id}>
+                          {materials.find((m) => m.id === i.material_id)?.name}{' '}
+                          × {i.quantity}
+                        </p>
+                      )),
+                    }}
+                    edit={() => {
                       report('');
                       edit(g);
                     }}
-                  >
-                    Editar
-                  </button>
-                  <button
-                    disabled={busy}
-                    className="outline-button small"
-                    onClick={() => {
+                    copy={() => {
                       report('');
-                      edit({ ...g, id: '', name: g.name + ' (cópia)' });
+                      edit(clone(g));
                     }}
-                  >
-                    Duplicar
-                  </button>
-                  <button
-                    disabled={busy}
-                    className="icon-button danger"
-                    aria-label={'Excluir ' + g.name}
-                    onClick={() => void run(() => kits.remove(g))}
-                  >
-                    <Trash2 size={16} />
-                  </button>
+                    remove={() => void run(() => kits.remove(g))}
+                  />
                 </div>
-              </div>
-              <details>
-                <summary>
-                  {g.items.length}{' '}
-                  {g.items.length === 1 ? 'material' : 'materiais'}
-                </summary>
-                {g.items.map((item) => {
-                  const m = materials.find((x) => x.id === item.material_id);
-                  return (
-                    <p key={item.material_id}>
-                      {m?.name} · {item.quantity.toLocaleString('pt-BR')}{' '}
-                      {m?.unit}
-                    </p>
-                  );
-                })}
-              </details>
-            </article>
-          ))}
+                <details>
+                  <summary>
+                    {g.items.length}{' '}
+                    {g.items.length === 1 ? 'material' : 'materiais'}
+                  </summary>
+                  {g.items.map((item) => {
+                    const m = materials.find((x) => x.id === item.material_id);
+                    return (
+                      <p key={item.material_id}>
+                        {m?.name} · {item.quantity.toLocaleString('pt-BR')}{' '}
+                        {m?.unit}
+                      </p>
+                    );
+                  })}
+                </details>
+              </article>
+            ))}
         </section>
       )}
       {draft && (
@@ -2777,7 +2882,8 @@ function KitManager({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (!busy && draft.items.length) void run(() => kits.save(draft));
+              if (!busy && draft.items.length)
+                void run(() => kits.save(draft), again(e));
             }}
           >
             <div className="form-grid">
@@ -2808,11 +2914,17 @@ function KitManager({
                   }
                 >
                   <option value="">Qualquer tipo</option>
-                  {stairTypes.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
+                  {stairTypes
+                    .filter(
+                      (x) =>
+                        !inactive.includes(x.id) ||
+                        x.id === draft.stair_type_id,
+                    )
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
                 </select>
               </label>
               <label>
@@ -2824,11 +2936,17 @@ function KitManager({
                   }
                 >
                   <option value="">Qualquer medida</option>
-                  {sizes.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label}
-                    </option>
-                  ))}
+                  {sizes
+                    .filter(
+                      (x) =>
+                        !inactive.includes(x.id) ||
+                        x.id === draft.stair_size_id,
+                    )
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label}
+                      </option>
+                    ))}
                 </select>
               </label>
             </div>
@@ -2868,17 +2986,23 @@ function KitManager({
                       value={item.material_id}
                       onChange={(e) => patch({ material_id: e.target.value })}
                     >
-                      {materials.map((m) => (
-                        <option
-                          key={m.id}
-                          value={m.id}
-                          disabled={draft.items.some(
-                            (it, j) => j !== i && it.material_id === m.id,
-                          )}
-                        >
-                          {m.name} · {m.unit}
-                        </option>
-                      ))}
+                      {materials
+                        .filter(
+                          (x) =>
+                            !inactive.includes(x.id) ||
+                            x.id === item.material_id,
+                        )
+                        .map((m) => (
+                          <option
+                            key={m.id}
+                            value={m.id}
+                            disabled={draft.items.some(
+                              (it, j) => j !== i && it.material_id === m.id,
+                            )}
+                          >
+                            {m.name} · {m.unit}
+                          </option>
+                        ))}
                     </select>
                   </label>
                   <label>
@@ -2926,6 +3050,7 @@ function KitManager({
               >
                 Salvar grupo
               </button>
+              {!draft.id && <Repeat disabled={busy || !draft.items.length} />}
             </div>
           </form>
         </ModalShell>
@@ -2935,6 +3060,8 @@ function KitManager({
 }
 
 function SettingsPage({
+  email,
+  userId,
   days,
   saveDays,
   kits,
@@ -2948,6 +3075,8 @@ function SettingsPage({
   materials,
   ledger,
 }: {
+  email: string;
+  userId?: string;
   days: number;
   saveDays: (value: number) => Promise<boolean>;
   kits: KitStore;
@@ -2962,34 +3091,7 @@ function SettingsPage({
   ledger: ReturnType<typeof useLedger>;
 }) {
   const [tab, setTab] = useState('perfil');
-  const [profile, setProfile] = usePreviewState('profile', {
-    full_name: '',
-    phone: '',
-    instagram: '',
-  });
-  useEffect(() => {
-    if (!demoMode)
-      supabase
-        .from('profiles')
-        .select('full_name,phone,instagram')
-        .maybeSingle()
-        .then(({ data }) => {
-          if (data) setProfile(data);
-        });
-  }, [demoMode, setProfile]);
-  async function saveProfile(event: FormEvent) {
-    event.preventDefault();
-    if (demoMode) {
-      showNotice('Perfil atualizado (demonstração).');
-      return;
-    }
-    const user = (await supabase.auth.getUser()).data.user;
-    if (!user) return;
-    const { error } = await supabase
-      .from('profiles')
-      .upsert({ id: user.id, ...profile }, { onConflict: 'id' });
-    if (!error) showNotice('Perfil atualizado.');
-  }
+
   return (
     <>
       <PageIntro
@@ -3023,46 +3125,9 @@ function SettingsPage({
           {tab === 'indicadores' && <Partners />}
           {tab === 'prazos' && <Preferences days={days} save={saveDays} />}
           {tab === 'perfil' && (
-            <form onSubmit={saveProfile}>
-              <SectionHeading
-                title="Meu perfil"
-                text="Essas informações aparecem nos seus documentos."
-              />
-              <div className="form-grid">
-                <label>
-                  Nome completo
-                  <input
-                    value={profile.full_name}
-                    onChange={(event) =>
-                      setProfile({ ...profile, full_name: event.target.value })
-                    }
-                    placeholder="Seu nome"
-                  />
-                </label>
-                <label>
-                  Telefone
-                  <input
-                    value={profile.phone}
-                    onChange={(event) =>
-                      setProfile({ ...profile, phone: event.target.value })
-                    }
-                    placeholder="(00) 00000-0000"
-                  />
-                </label>
-                <label>
-                  Instagram
-                  <input
-                    value={profile.instagram}
-                    onChange={(event) =>
-                      setProfile({ ...profile, instagram: event.target.value })
-                    }
-                    placeholder="@seuinstagram"
-                  />
-                </label>
-              </div>
-              <button className="primary-button">Salvar perfil</button>
-            </form>
+            <Profile email={email} userId={userId} mask={maskPhone} />
           )}
+
           {tab === 'categorias' && <Groups f={ledger} />}
           {tab === 'escadas' && (
             <CatalogManager
@@ -3119,6 +3184,7 @@ function CatalogManager({
   onDelete: (kind: CatalogKind, id: string) => void;
   items: CatalogItem[];
 }) {
+  const [query, search] = useState('');
   const titles: Record<CatalogKind, [string, string]> = {
     stair_types: [
       'Tipos de escada',
@@ -3138,6 +3204,7 @@ function CatalogManager({
           <Plus size={16} /> Adicionar
         </button>
       </div>
+      <Lookup label="Pesquisar cadastros" value={query} set={search} />
       {items.length === 0 ? (
         <div className="settings-empty">
           <Hammer size={24} />
@@ -3146,40 +3213,50 @@ function CatalogManager({
         </div>
       ) : (
         <div className="catalog-list">
-          {items.map((item) => (
-            <div className="catalog-list-item" key={item.id}>
-              <span className="catalog-item-name">
-                {item.name ?? item.label}
-              </span>
-              {item.meters != null && (
-                <span className="catalog-item-meta">{item.meters} m</span>
-              )}
-              {item.unit && (
-                <span className="catalog-item-meta">{item.unit}</span>
-              )}
-              {item.kind && (
-                <span className="catalog-item-meta">
-                  {item.kind === 'receita' ? 'Receita' : 'Despesa'}
+          {items
+            .filter((i) =>
+              matches(query, i.name, i.label, i.unit, i.description),
+            )
+            .map((item) => (
+              <div className="catalog-list-item" key={item.id}>
+                <span className="catalog-item-name">
+                  {item.name ?? item.label}
                 </span>
-              )}
-              <div className="row-actions">
-                <button
-                  className="icon-button"
-                  title="Editar"
-                  onClick={() => onEdit(kind, item)}
-                >
-                  <Pencil size={15} />
-                </button>
-                <button
-                  className="icon-button danger"
-                  title="Excluir"
-                  onClick={() => onDelete(kind, item.id)}
-                >
-                  <Trash2 size={15} />
-                </button>
+                {item.meters != null && (
+                  <span className="catalog-item-meta">{item.meters} m</span>
+                )}
+                {item.unit && (
+                  <span className="catalog-item-meta">{item.unit}</span>
+                )}
+                {item.kind && (
+                  <span className="catalog-item-meta">
+                    {item.kind === 'receita' ? 'Receita' : 'Despesa'}
+                  </span>
+                )}
+                <ActionsBar
+                  id={item.id}
+                  name={item.name || item.label || ''}
+                  details={
+                    kind === 'materials'
+                      ? { Unidade: item.unit, Descrição: item.description }
+                      : kind === 'stair_sizes'
+                        ? { Metros: item.meters }
+                        : { Tipo: item.name }
+                  }
+                  edit={() => onEdit(kind, item)}
+                  copy={() =>
+                    onEdit(kind, {
+                      ...item,
+                      id: '',
+                      ...(kind === 'stair_sizes'
+                        ? { label: copyName(item.label || '') }
+                        : { name: copyName(item.name || '') }),
+                    })
+                  }
+                  remove={() => onDelete(kind, item.id)}
+                />
               </div>
-            </div>
-          ))}
+            ))}
         </div>
       )}
     </>
@@ -3510,6 +3587,8 @@ function usePostal<T extends Site>(
   return { change, lookup, notice, loading, cepInput, numberInput };
 }
 function ClientModal({
+  existing,
+  refresh,
   editing,
   onClose,
   onSaved,
@@ -3517,6 +3596,8 @@ function ClientModal({
   demoSave,
   demoUpdate,
 }: {
+  existing: Client[];
+  refresh: () => void;
   editing: Client | null;
   onClose: () => void;
   onSaved: () => void;
@@ -3524,6 +3605,9 @@ function ClientModal({
   demoSave: (data: Record<string, string>) => Promise<void>;
   demoUpdate: (id: string, data: Record<string, string>) => Promise<void>;
 }) {
+  const [error, report] = useState('');
+  const { notify } = useRegistry();
+  const [round, next] = useState(0);
   const [form, setForm] = useState({
     person_type: editing?.person_type ?? 'fisica',
     name: editing?.name ?? '',
@@ -3547,31 +3631,59 @@ function ClientModal({
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (loading) return;
+    const doc = form.cpf_cnpj.replace(/\D/g, '');
+    if (!form.name.trim()) return report('Informe o nome.');
+    if (
+      doc &&
+      existing.some(
+        (c) => c.id !== editing?.id && c.cpf_cnpj.replace(/\D/g, '') === doc,
+      )
+    )
+      return report('CPF ou CNPJ já cadastrado.');
+    const repeat = again(event);
     setSaving(true);
-    if (demoMode) {
-      if (editing) await demoUpdate(editing.id, form);
-      else await demoSave(form);
+    report('');
+    try {
+      if (demoMode) {
+        if (editing?.id) await demoUpdate(editing.id, form);
+        else await demoSave(form);
+      } else {
+        const payload = { ...form, birth_date: form.birth_date || null };
+        const table = supabase.from('clients');
+        const result = await (
+          editing?.id
+            ? table.update(payload).eq('id', editing.id)
+            : table.insert(payload)
+        )
+          .select('id')
+          .single();
+        if (result.error)
+          return report(
+            result.error.code === '23505'
+              ? 'CPF ou CNPJ já cadastrado.'
+              : 'Falha ao salvar o cliente.',
+          );
+      }
+      if (!repeat) return onSaved();
+      refresh();
+      notify('Cliente salvo. Nova cópia pronta.');
+      next(round + 1);
+      setForm({ ...form, name: copyName(form.name), rg: '', cpf_cnpj: '' });
+    } finally {
       setSaving(false);
-      onSaved();
-      return;
-    }
-    const payload = { ...form, birth_date: form.birth_date || null };
-    if (editing) {
-      const { error } = await supabase
-        .from('clients')
-        .update(payload)
-        .eq('id', editing.id);
-      setSaving(false);
-      if (!error) onSaved();
-    } else {
-      const { error } = await supabase.from('clients').insert(payload);
-      setSaving(false);
-      if (!error) onSaved();
     }
   }
+
   return (
     <ModalShell
-      title={editing ? 'Editar cliente' : 'Cadastrar novo cliente'}
+      key={round}
+      title={
+        editing?.id
+          ? 'Editar cliente'
+          : editing || round
+            ? 'Duplicar cliente'
+            : 'Cadastrar novo cliente'
+      }
       subtitle="Preencha os dados que você tiver. Os demais podem ficar para depois."
       onClose={onClose}
     >
@@ -3731,11 +3843,13 @@ function ClientModal({
             />
           </label>
         </div>
+        {error && <p role="alert">{error}</p>}
         <ModalActions
           onClose={onClose}
           saving={saving}
           disabled={loading}
-          editing={!!editing}
+          editing={!!editing?.id}
+          repeat={!editing?.id}
         />
       </form>
     </ModalShell>
@@ -3880,6 +3994,7 @@ function BudgetCustomer({
   value: string;
   choose: (id: string) => void;
 }) {
+  const { inactive } = useRegistry();
   const current = clients.find((c) => c.id === value);
   const [query, search] = useState('');
   const [open, toggle] = useState(false);
@@ -3889,6 +4004,7 @@ function BudgetCustomer({
     const terms = fold(query).split(/\s+/);
     const digits = query.replace(/\D/g, '');
     return clients.filter((c) => {
+      if (inactive.includes(c.id)) return false;
       const text = fold(
         [c.name, c.city, c.neighborhood, c.street, c.phone, c.cpf_cnpj].join(
           ' ',
@@ -3903,7 +4019,7 @@ function BudgetCustomer({
           ))
       );
     });
-  }, [query, clients]);
+  }, [query, clients, inactive]);
   const visible = options.slice(0, 50);
   useEffect(() => {
     if (open)
@@ -4119,6 +4235,13 @@ function BudgetModal({
       },
   ) => Promise<void>;
 }) {
+  const { inactive } = useRegistry();
+  const available = kits.groups.filter(
+    (g) =>
+      !inactive.includes(g.id) &&
+      !g.items.some((i) => inactive.includes(i.material_id)),
+  );
+  const firstMaterial = materials.find((m) => !inactive.includes(m.id));
   const [referral, refer] = useState(initial(editing));
   const paid = usePaid(editing?.id);
   const [clientId, setClientId] = useState(
@@ -4133,8 +4256,8 @@ function BudgetModal({
     setLines([
       ...lines,
       {
-        material_id: materials[0]?.id ?? '',
-        material_name: materials[0]?.name ?? '',
+        material_id: firstMaterial?.id ?? '',
+        material_name: firstMaterial?.name ?? '',
         quantity: 1,
         unit_price: 0,
       },
@@ -4196,7 +4319,7 @@ function BudgetModal({
   const [message, setMessage] = useState('');
   const [failure, setFailure] = useState('');
   const signature = (g: Kit) => [typeId, sizeId, g.id].join('/');
-  const suggestions = kits.groups.filter(
+  const suggestions = available.filter(
     (g) =>
       (g.stair_type_id || g.stair_size_id) &&
       (!g.stair_type_id || g.stair_type_id === typeId) &&
@@ -4441,11 +4564,13 @@ function BudgetModal({
               onChange={(event) => setTypeId(event.target.value)}
             >
               <option value="">Selecione um tipo</option>
-              {stairTypes.map((type) => (
-                <option key={type.id} value={type.id}>
-                  {type.name}
-                </option>
-              ))}
+              {stairTypes
+                .filter((x) => !inactive.includes(x.id) || x.id === typeId)
+                .map((type) => (
+                  <option key={type.id} value={type.id}>
+                    {type.name}
+                  </option>
+                ))}
             </select>
           </label>
           <label>
@@ -4455,11 +4580,13 @@ function BudgetModal({
               onChange={(event) => setSizeId(event.target.value)}
             >
               <option value="">Selecione uma medida</option>
-              {sizes.map((size) => (
-                <option key={size.id} value={size.id}>
-                  {size.label}
-                </option>
-              ))}
+              {sizes
+                .filter((x) => !inactive.includes(x.id) || x.id === sizeId)
+                .map((size) => (
+                  <option key={size.id} value={size.id}>
+                    {size.label}
+                  </option>
+                ))}
             </select>
           </label>
           <label>
@@ -4497,10 +4624,10 @@ function BudgetModal({
           </div>
         </div>
         {kits.issue && <p role="alert">{kits.issue}</p>}
-        {picker && !kits.groups.length && (
+        {picker && !available.length && (
           <p>Crie um grupo em Configurações → Materiais.</p>
         )}
-        {(picker ? kits.groups : suggestions).map((g) => (
+        {(picker ? available : suggestions).map((g) => (
           <div className="kit-row kit-suggestion" key={g.id}>
             <div>
               <small>
@@ -4556,11 +4683,16 @@ function BudgetModal({
                 }
               >
                 <option value="">Selecione</option>
-                {materials.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} · {m.unit}
-                  </option>
-                ))}
+                {materials
+                  .filter(
+                    (x) =>
+                      !inactive.includes(x.id) || x.id === line.material_id,
+                  )
+                  .map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} · {m.unit}
+                    </option>
+                  ))}
               </select>
             </label>
             <label>
@@ -4635,6 +4767,8 @@ function BudgetModal({
 }
 
 function CatalogModal({
+  existing,
+  refresh,
   kind,
   editing,
   onClose,
@@ -4643,6 +4777,8 @@ function CatalogModal({
   demoSave,
   demoUpdate,
 }: {
+  existing: CatalogItem[];
+  refresh: () => void;
   kind: CatalogKind;
   editing: CatalogItem | null;
   onClose: () => void;
@@ -4658,6 +4794,9 @@ function CatalogModal({
     payload: Record<string, unknown>,
   ) => Promise<void>;
 }) {
+  const [error, report] = useState('');
+  const { notify } = useRegistry();
+  const [round, next] = useState(0);
   const [name, setName] = useState(editing?.name ?? editing?.label ?? '');
   const [meters, setMeters] = useState(
     editing?.meters != null ? String(editing.meters) : '',
@@ -4672,36 +4811,65 @@ function CatalogModal({
   };
   async function submit(event: FormEvent) {
     event.preventDefault();
+    const clean = name.trim();
+    if (!clean) return report('Informe o nome.');
+    const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+    if (
+      kind === 'materials' &&
+      existing.some(
+        (x) => x.id !== editing?.id && norm(x.name || '') === norm(clean),
+      )
+    )
+      return report('Já existe um material com esse nome.');
+    const repeat = again(event);
     setSaving(true);
+    report('');
     const payload =
       kind === 'stair_sizes'
-        ? { label: name, meters: Number(meters) || 0 }
+        ? { label: clean, meters: Number(meters) || 0 }
         : kind === 'materials'
-          ? { name, unit, description }
-          : { name };
-    if (demoMode) {
-      if (editing) await demoUpdate(kind, editing.id, payload);
-      else await demoSave(kind, payload);
+          ? { name: clean, unit, description }
+          : { name: clean };
+    try {
+      if (demoMode) {
+        if (editing?.id) await demoUpdate(kind, editing.id, payload);
+        else await demoSave(kind, payload);
+      } else {
+        const table = supabase.from(kind);
+        const result = await (
+          editing?.id
+            ? table.update(payload).eq('id', editing.id)
+            : table.insert(payload)
+        )
+          .select('id')
+          .single();
+        if (result.error)
+          return report(
+            result.error.code === '23505'
+              ? 'Este cadastro já existe.'
+              : 'Falha ao salvar. Confira os campos.',
+          );
+      }
+      if (!repeat) return onSaved();
+      refresh();
+      notify('Cadastro salvo. Nova cópia pronta.');
+      setName(copyName(clean));
+      next(round + 1);
+    } finally {
       setSaving(false);
-      onSaved();
-      return;
-    }
-    if (editing) {
-      const { error } = await supabase
-        .from(kind)
-        .update(payload)
-        .eq('id', editing.id);
-      setSaving(false);
-      if (!error) onSaved();
-    } else {
-      const { error } = await supabase.from(kind).insert(payload);
-      setSaving(false);
-      if (!error) onSaved();
     }
   }
+
   return (
     <ModalShell
-      title={editing ? 'Editar cadastro' : 'Novo cadastro'}
+      key={round}
+      title={
+        editing?.id
+          ? 'Editar cadastro'
+          : editing || round
+            ? 'Duplicar cadastro'
+            : 'Novo cadastro'
+      }
       subtitle="Adicione um item para usar nos seus próximos orçamentos."
       onClose={onClose}
     >
@@ -4749,7 +4917,14 @@ function CatalogModal({
             </label>
           </>
         )}
-        <ModalActions onClose={onClose} saving={saving} editing={!!editing} />
+        {error && <p role="alert">{error}</p>}
+        <ModalActions
+          onClose={onClose}
+          saving={saving}
+          editing={!!editing?.id}
+          repeat={!editing?.id}
+          caption={kind === 'materials' ? 'Salvar novo material' : undefined}
+        />
       </form>
     </ModalShell>
   );
@@ -4768,13 +4943,13 @@ function ModalShell({
 }) {
   return (
     <div className="modal-backdrop">
-      <div className="modal-card">
+      <div className="modal-card" role="dialog" aria-label={title}>
         <div className="modal-header">
           <div>
             <h2>{title}</h2>
             <p>{subtitle}</p>
           </div>
-          <button className="icon-button" onClick={onClose}>
+          <button className="icon-button" aria-label="Fechar" onClick={onClose}>
             <X size={19} />
           </button>
         </div>
@@ -4784,11 +4959,15 @@ function ModalShell({
   );
 }
 function ModalActions({
+  repeat,
+  caption,
   onClose,
   saving,
   editing,
   disabled,
 }: {
+  repeat?: boolean;
+  caption?: string;
   disabled?: boolean;
   onClose: () => void;
   saving: boolean;
@@ -4804,9 +4983,10 @@ function ModalActions({
           ? 'Salvando...'
           : editing
             ? 'Salvar alterações'
-            : 'Salvar cadastro'}{' '}
+            : caption || 'Salvar cadastro'}{' '}
         <Check size={16} />
       </button>
+      {repeat && <Repeat disabled={saving || disabled} />}
     </div>
   );
 }

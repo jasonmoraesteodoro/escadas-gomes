@@ -1,0 +1,102 @@
+.records-tools,
+.registry-search {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+.records-tools {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  min-width: 154px;
+}
+.records-tools .icon-button {
+  width: 29px;
+  height: 32px;
+  padding: 4px;
+}
+.records-tools > small {
+  color: #855616;
+  background: #fff0d8;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+.registry-search {
+  border: 1px solid #e7e4e1;
+  background: #faf9f8;
+  padding: 0 12px;
+  border-radius: 9px;
+  color: #887e7b;
+  margin: 14px 0;
+  width: min(100%, 430px);
+}
+.settings-content .registry-search input {
+  flex: 1;
+  border: none;
+  background: none;
+  padding: 11px;
+  font-size: 13px;
+}
+.record-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr));
+  gap: 13px;
+  margin: 18px 0;
+  text-align: left;
+  white-space: normal;
+}
+.record-fields > div {
+  border: 1px solid #ece6e1;
+  padding: 16px;
+  border-radius: 10px;
+  background: #fcfbfa;
+}
+.record-fields dt,
+.registry-profile p {
+  font-size: 12px;
+  color: #706760;
+}
+.record-fields dd {
+  margin: 7px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  color: #23201e;
+}
+.registry-profile .panel-heading,
+.catalog-list-item,
+.modal-card .modal-actions {
+  flex-wrap: wrap;
+}
+.registry-profile .modal-backdrop,
+.records-tools .modal-backdrop {
+  z-index: 80;
+  text-align: left;
+}
+.app-shell .toast {
+  background: #116744;
+  z-index: 200;
+}
+.app-shell .toast.warn,
+.modal-card [role='alert'] {
+  background: #fff1ec;
+  color: #992c20;
+  padding: 12px;
+  border-radius: 9px;
+}
+.modal-card .modal-actions button {
+  white-space: normal;
+}
+@media (max-width: 680px) {
+  .settings-content {
+    min-width: 0;
+  }
+  .records-tools .icon-button {
+    width: 28px;
+  }
+  .modal-actions {
+    gap: 6px;
+  }
+  .modal-actions button {
+    font-size: 12px;
+  }
+}

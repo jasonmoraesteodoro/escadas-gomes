@@ -1,3 +1,5 @@
+import { ActionsBar, Lookup, Repeat } from './Records';
+import { useRegistry, again, copyName, matches } from './registry';
 import type { Kind, Group, Sub, Entry, Ledger } from './ledger';
 import { Commissions } from './Commissions';
 import { useState, Fragment } from 'react';
@@ -103,8 +105,22 @@ export function Groups({ f }: { f: Ledger }) {
   const [kind, pick] = useState<Kind>('receita');
   const [draft, edit] = useState<Group | Sub | null>(null);
   const [warning, warn] = useState('');
+  const { notify } = useRegistry();
+  const [query, search] = useState('');
+  const [source, from] = useState(''),
+    [children, include] = useState(true);
+  function clone(x: Group | Sub) {
+    start({ ...x, id: '', name: copyName(x.name) });
+    if ('kind' in x) from(x.id);
+  }
+  async function remove(x: Group | Sub) {
+    if (await f.write('kind' in x ? 'groups' : 'subs', x, true))
+      notify('Cadastro excluído.');
+  }
   function start(x: Group | Sub | null) {
     if (!f.busy) {
+      from('');
+      include(true);
       warn('');
       f.report('');
       edit(x);
@@ -131,39 +147,63 @@ export function Groups({ f }: { f: Ledger }) {
           </button>
         ))}
       </div>
+      <Lookup value={query} set={search} label="Pesquisar grupo ou subgrupo" />
       {!draft && f.error && <p role="alert">{f.error}</p>}
       {!list.length && f.ready && <p>Nenhum grupo cadastrado.</p>}
-      {list.map((g) => (
-        <section className="fin-group" key={g.id}>
-          <div className="fin-head">
-            <strong>
-              {g.name} {!g.in_dre && ' · Fora da DRE'}
-            </strong>
-            <Actions
-              edit={() => start(g)}
-              remove={() => void f.write('groups', g, true)}
-            />
-          </div>
-          {f.subs
-            .filter((x) => x.category_id === g.id)
-            .sort(byName)
-            .map((x) => (
-              <div className="fin-head fin-child" key={x.id}>
-                {x.name}
-                <Actions
-                  edit={() => start(x)}
-                  remove={() => void f.write('subs', x, true)}
-                />
-              </div>
-            ))}
-          <button
-            className="text-button"
-            onClick={() => start({ id: '', category_id: g.id, name: '' })}
-          >
-            + Novo subgrupo
-          </button>
-        </section>
-      ))}
+      {list
+        .filter((g) =>
+          matches(
+            query,
+            g.name,
+            ...f.subs.filter((x) => x.category_id === g.id).map((x) => x.name),
+          ),
+        )
+        .map((g) => (
+          <section className="fin-group" key={g.id}>
+            <div className="fin-head">
+              <strong>
+                {g.name} {!g.in_dre && ' · Fora da DRE'}
+              </strong>
+              <ActionsBar
+                id={g.id}
+                name={g.name}
+                details={{
+                  Tipo: label(g.kind),
+                  DRE: g.in_dre ? 'Incluído' : 'Excluído',
+                  Subgrupos: f.subs
+                    .filter((x) => x.category_id === g.id)
+                    .map((x) => x.name)
+                    .join(', '),
+                }}
+                edit={() => start(g)}
+                copy={() => clone(g)}
+                remove={() => remove(g)}
+              />
+            </div>
+            {f.subs
+              .filter((x) => x.category_id === g.id)
+              .sort(byName)
+              .map((x) => (
+                <div className="fin-head fin-child" key={x.id}>
+                  {x.name}
+                  <ActionsBar
+                    id={x.id}
+                    name={x.name}
+                    details={{ Grupo: g.name, Tipo: label(g.kind) }}
+                    edit={() => start(x)}
+                    copy={() => clone(x)}
+                    remove={() => remove(x)}
+                  />
+                </div>
+              ))}
+            <button
+              className="text-button"
+              onClick={() => start({ id: '', category_id: g.id, name: '' })}
+            >
+              + Novo subgrupo
+            </button>
+          </section>
+        ))}
       {draft && (
         <Popup
           title={
@@ -191,13 +231,21 @@ export function Groups({ f }: { f: Ledger }) {
                 warn('Informe um nome único.');
                 return;
               }
-              if (
-                await f.write('kind' in draft ? 'groups' : 'subs', {
-                  ...draft,
-                  name,
-                })
-              )
-                edit(null);
+              const repeat = again(e);
+              const ok =
+                source && 'kind' in draft
+                  ? await f.copyCategory(source, name, children, draft.in_dre)
+                  : await f.write('kind' in draft ? 'groups' : 'subs', {
+                      ...draft,
+                      name,
+                    });
+              if (ok) {
+                notify('Cadastro salvo com sucesso.');
+                warn('');
+                edit(
+                  repeat ? { ...draft, id: '', name: copyName(name) } : null,
+                );
+              }
             }}
           >
             <p>
@@ -232,10 +280,21 @@ export function Groups({ f }: { f: Ledger }) {
                 </small>
               </>
             )}
+            {source && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={children}
+                  onChange={(e) => include(e.target.checked)}
+                />
+                Copiar subgrupos
+              </label>
+            )}
             {(warning || f.error) && <p role="alert">{warning || f.error}</p>}
             <button className="primary-button" disabled={f.busy}>
               Salvar
             </button>
+            {!draft.id && <Repeat disabled={f.busy} />}
           </form>
         </Popup>
       )}
@@ -257,9 +316,20 @@ function EntryForm({
 }) {
   const [t, update] = useState(initial);
   const patch = (p: Partial<Entry>) => update({ ...t, ...p });
-  const groups = f.groups.filter((g) => g.kind === t.kind).sort(byName);
+  const { inactive } = useRegistry();
+  const groups = f.groups
+    .filter(
+      (g) =>
+        g.kind === t.kind &&
+        (!inactive.includes(g.id) || g.id === initial.category_id),
+    )
+    .sort(byName);
   const subs = f.subs
-    .filter((x) => x.category_id === t.category_id)
+    .filter(
+      (x) =>
+        x.category_id === t.category_id &&
+        (!inactive.includes(x.id) || x.id === initial.subcategory_id),
+    )
     .sort(byName);
   return (
     <Popup
