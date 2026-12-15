@@ -1,12 +1,7 @@
+import { SortHeader } from './SortHeader';
+import { useSort } from './useSort';
 import { usePagination } from './Pagination';
-import {
-  ArrowDown,
-  ArrowUp,
-  Pencil,
-  Gift,
-  CircleX,
-  UserPlus,
-} from 'lucide-react';
+import { Pencil, Gift, CircleX, UserPlus } from 'lucide-react';
 import type { Entry } from './ledger';
 import { ActionsBar, Lookup, Repeat } from './Records';
 import { useRegistry, again, matches } from './registry';
@@ -741,8 +736,7 @@ export function Commissions() {
   const [state, setState] = useState('');
   const [kind, setKind] = useState('');
   const [method, setMethod] = useState('');
-  const [sort, order] = useState('Orçamento');
-  const [descending, reverse] = useState(true);
+  const { sortCol: sort, sortDir, toggle } = useSort('Orçamento', 'desc');
   const source = [...all, ...extras];
   type Row = (typeof source)[number];
   const client = (r: Row) => r.q.clients?.[0]?.name || '';
@@ -787,11 +781,13 @@ export function Commissions() {
       Indicador: r.person?.name || '',
       Valor: r.amount,
       Status: r.status,
-      Data: relevantDate(r) || '',
+      Data: r.quoteDate,
+      Pagamento: r.payment?.occurred_on || '',
     })[sort] ?? '';
   rows.sort((a, b) => {
     const x = value(a),
       y = value(b);
+    if (sort === 'Pagamento' && (!x || !y)) return Number(!x) - Number(!y);
     const result =
       typeof x === 'number' && typeof y === 'number'
         ? x - y
@@ -799,12 +795,12 @@ export function Commissions() {
             numeric: true,
             sensitivity: 'base',
           });
-    return (descending ? -1 : 1) * result;
+    return (sortDir === 'desc' ? -1 : 1) * result;
   });
   const pager = usePagination(
     rows,
     'comissões',
-    [year, month, basis, query, who, state, kind, method, sort, descending],
+    [year, month, basis, query, who, state, kind, method, sort, sortDir],
     10,
   );
   function clear() {
@@ -1020,45 +1016,29 @@ export function Commissions() {
           <section className="fin-box">
             <div className="fin-head">
               <h2>Comissões e bônus por orçamento</h2>
-              <div className="ops-actions">
-                <select
-                  aria-label="Ordenar por"
-                  value={sort}
-                  onChange={(e) => order(e.target.value)}
-                >
-                  {[
-                    'Orçamento',
-                    'Data',
-                    'Cliente',
-                    'Indicador',
-                    'Valor',
-                    'Status',
-                  ].map((k) => (
-                    <option key={k}>{k}</option>
-                  ))}
-                </select>
-                <button
-                  aria-label={
-                    descending ? 'Ordenar crescente' : 'Ordenar decrescente'
-                  }
-                  title={
-                    descending ? 'Ordenar crescente' : 'Ordenar decrescente'
-                  }
-                  onClick={() => reverse(!descending)}
-                >
-                  {descending ? <ArrowDown /> : <ArrowUp />}
-                </button>
-              </div>
             </div>
             <div className="table-wrap" ref={pager.table}>
               <table className="ops-table">
                 <thead>
                   <tr>
-                    <th>Orçamento / Cliente</th>
-                    <th>Indicador</th>
-                    <th>Valor</th>
-                    <th>Status</th>
-                    <th>Pagamento</th>
+                    {[
+                      'Orçamento',
+                      'Data',
+                      'Cliente',
+                      'Indicador',
+                      'Valor',
+                      'Status',
+                      'Pagamento',
+                    ].map((column) => (
+                      <SortHeader
+                        key={column}
+                        label={column}
+                        column={column}
+                        sortCol={sort}
+                        sortDir={sortDir}
+                        onSort={toggle}
+                      />
+                    ))}
                     <th>Ações</th>
                   </tr>
                 </thead>
@@ -1068,12 +1048,11 @@ export function Commissions() {
                     return (
                       <tr className="referral-row" key={payment?.id || q.id}>
                         <td>
-                          <strong>
-                            #{q.quote_number} · {client(r)}
-                          </strong>
-                          <small>
-                            {r.quoteDate.split('-').reverse().join('/')}
-                          </small>
+                          <strong>#{q.quote_number}</strong>
+                        </td>
+                        <td>{r.quoteDate.split('-').reverse().join('/')}</td>
+                        <td>
+                          <strong>{client(r)}</strong>
                         </td>
                         <td>
                           {person?.name}

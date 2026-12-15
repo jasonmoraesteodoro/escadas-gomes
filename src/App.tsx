@@ -1,3 +1,5 @@
+import { SortHeader } from './SortHeader';
+import { useSort } from './useSort';
 import { readBatches, usePagination } from './Pagination';
 import { ActionsBar, Lookup, Repeat } from './Records';
 import { useRegistry, again, copyName, matches } from './registry';
@@ -21,8 +23,6 @@ import {
   ArrowUpDown,
   ArrowDownAZ,
   ArrowDownZA,
-  ArrowDown,
-  ArrowUp,
   BarChart3,
   Bell,
   Building2,
@@ -572,6 +572,14 @@ function App() {
 
   const ledger = useLedger(session?.user.id, preview ? sample : undefined);
   const schedule = useSchedule(session?.user.id, demoMode, clients, budgets);
+  function navigate(next: View) {
+    if (next === 'agenda') {
+      schedule.view('Mês');
+      schedule.pick(schedule.today);
+      schedule.filterBy(-1);
+    }
+    setView(next);
+  }
   const [origin, fromVisit] = useState<Visit | null>(null);
   if (!authReady)
     return (
@@ -1003,7 +1011,7 @@ function App() {
                 icon={<CalendarDays size={18} />}
                 label="Agenda"
                 active={view === 'agenda'}
-                onClick={() => setView('agenda')}
+                onClick={() => navigate('agenda')}
               />
               <NavItem
                 icon={<CircleDollarSign size={18} />}
@@ -1185,7 +1193,7 @@ function App() {
                   budgets={budgets}
                   totalQuoted={totalQuoted}
                   approved={approved}
-                  onNavigate={setView}
+                  onNavigate={navigate}
                 />
               )}
               {view === 'clients' && (
@@ -1261,7 +1269,7 @@ function App() {
               setModal('budget');
             }}
           />
-          <MobileNav view={view} onChange={setView} />
+          <MobileNav view={view} onChange={navigate} />
           {modal === 'client' && (
             <ClientModal
               existing={clients}
@@ -1643,55 +1651,6 @@ function PageIntro({
   );
 }
 
-type SortDir = 'asc' | 'desc';
-function SortHeader({
-  label,
-  column,
-  sortCol,
-  sortDir,
-  onSort,
-}: {
-  label: string;
-  column: string;
-  sortCol: string;
-  sortDir: SortDir;
-  onSort: (col: string) => void;
-}) {
-  const active = sortCol === column;
-  return (
-    <th
-      aria-sort={
-        active ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined
-      }
-      className={active ? 'sort-active' : ''}
-    >
-      <button type="button" className="sort-btn" onClick={() => onSort(column)}>
-        {label}
-        {active ? (
-          sortDir === 'asc' ? (
-            <ArrowUp size={13} />
-          ) : (
-            <ArrowDown size={13} />
-          )
-        ) : (
-          <ArrowDown size={13} className="sort-idle" />
-        )}
-      </button>
-    </th>
-  );
-}
-function useSort(initialCol: string, initialDir: SortDir = 'asc') {
-  const [sortCol, setSortCol] = useState(initialCol);
-  const [sortDir, setSortDir] = useState<SortDir>(initialDir);
-  const toggle = (col: string) => {
-    if (col === sortCol) setSortDir(sortDir === 'asc' ? 'desc' : 'asc');
-    else {
-      setSortCol(col);
-      setSortDir('asc');
-    }
-  };
-  return { sortCol, sortDir, toggle };
-}
 const relationshipLabels = {
   new: 'Novo',
   pending: 'Em negociação',
@@ -5507,7 +5466,7 @@ function PeriodVisits({
   rows: Visit[];
   period: string;
 }) {
-  const { sortCol, sortDir, toggle } = useSort('date');
+  const { sortCol, sortDir, toggle } = useSort('date', 'desc');
   const value = (e: Visit) => {
     switch (sortCol) {
       case 'name':

@@ -212,3 +212,23 @@
   height: auto;
   max-height: 230px;
 }
+
+.fin .ops-table th:first-child,
+.fin .ops-table td:first-child {
+  min-width: 0;
+  max-width: none;
+}
+.fin .ops-table th.sort-active .sort-btn {
+  color: var(--red);
+}
+.fin .ops-table td:nth-child(2),
+.fin .ops-table td:nth-child(7) {
+  white-space: nowrap;
+}
+.fin .ops-table td:nth-child(7) small {
+  white-space: normal;
+}
+.fin .ops-table td:nth-child(3),
+.fin .ops-table td:nth-child(4) {
+  min-width: 115px;
+}
