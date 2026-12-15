@@ -123,3 +123,26 @@ summary .kit-sort:hover, summary .kit-sort:focus-visible { background: #fff1f2; 
 .list-pager button:disabled {opacity:.5;cursor:default}
 .list-pager button:hover:not(:disabled), .list-pager button[aria-current] {background:#a51c26; color:white;border-color:#a51c26}
 .table-wrap {scroll-margin-top:90px}
+
+.clients-table .soft-badge,
+.clients-table .muted-cell {
+  white-space: nowrap;
+}
+.clients-table .row-actions,
+.clients-table .records-tools {
+  width: max-content;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 3px;
+}
+.clients-table .row-actions .icon-button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  padding: 4px;
+}
+.clients-table th:last-child {
+  text-align: center;
+}

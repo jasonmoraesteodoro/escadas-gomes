@@ -1997,7 +1997,7 @@ function ClientsPage({
           </select>
         </FilterBar>
         <div className="table-wrap" ref={pager.table}>
-          <table>
+          <table className="clients-table">
             <thead>
               <tr>
                 <SortHeader
