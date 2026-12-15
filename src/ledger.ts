@@ -6,6 +6,12 @@ export type Kind = 'receita' | 'despesa';
 export type Group = { id: string; name: string; kind: Kind; in_dre: boolean };
 export type Sub = { id: string; name: string; category_id: string };
 export type Entry = {
+  cancelled_reason?: string | null;
+  cancelled_at?: string | null;
+  payment_note?: string | null;
+  extra_budget_id?: string | null;
+  extra_partner_id?: string | null;
+  bonus?: boolean;
   commission_id?: string | null;
   method?: string;
   id: string;
@@ -54,7 +60,7 @@ export function useLedger(owner?: string, demo?: Data) {
       readAll('financial_subcategories', 'id,name,category_id'),
       readAll(
         'financial_transactions',
-        'id,description,kind,category_id,subcategory_id,amount,occurred_on,settled,commission_id,method',
+        'id,description,kind,category_id,subcategory_id,amount,occurred_on,settled,commission_id,method,extra_budget_id,extra_partner_id,bonus,cancelled_reason,cancelled_at,payment_note',
       ),
       readAll('partners', 'id,name,phone,role,pix,client_id,rate,fixed,active'),
     ])
@@ -133,8 +139,21 @@ export function useLedger(owner?: string, demo?: Data) {
         if (error || !result) throw error;
         saved = result;
       }
-      if ('commission_id' in saved && saved.commission_id) {
-        if (data.entries.some((x) => x.commission_id === saved.commission_id))
+      if (
+        'kind' in saved &&
+        'amount' in saved &&
+        (saved.commission_id || saved.extra_budget_id)
+      ) {
+        if (
+          demo &&
+          saved.commission_id &&
+          data.entries.some(
+            (x) =>
+              !x.cancelled_at &&
+              x.id !== saved.id &&
+              x.commission_id === saved.commission_id,
+          )
+        )
           throw Error();
         const group = {
           name: 'Despesas comerciais',
@@ -224,8 +243,15 @@ export function useLedger(owner?: string, demo?: Data) {
   }
   return {
     ...data,
+    entries: data.entries.filter((x) => !x.cancelled_at),
+    cancelled: data.entries.filter((x) => x.cancelled_at),
     copyCategory,
-    isPaid: (id: string) => data.entries.some((t) => t.commission_id === id),
+    isPaid: (id: string) =>
+      data.entries.some(
+        (t) =>
+          !t.cancelled_at &&
+          (t.commission_id === id || t.extra_budget_id === id),
+      ),
     write,
     busy,
     error,

@@ -1,7 +1,7 @@
 import { ActionsBar, Lookup, Repeat } from './Records';
 import { useRegistry, again, copyName, matches } from './registry';
 import type { Kind, Group, Sub, Entry, Ledger } from './ledger';
-import { Commissions } from './Commissions';
+import { Commissions, PaymentDialog, type PaymentRequest } from './Commissions';
 import { useState, Fragment } from 'react';
 import {
   Plus,
@@ -303,12 +303,14 @@ export function Groups({ f }: { f: Ledger }) {
 }
 function EntryForm({
   f,
+  commission,
   initial,
   close,
   copy,
   done,
 }: {
   f: Ledger;
+  commission: () => void;
   initial: Entry;
   close: () => void;
   copy: boolean;
@@ -358,7 +360,13 @@ function EntryForm({
             done(t);
         }}
       >
-        <div className="person-toggle">
+        <div
+          className="person-toggle"
+          style={{
+            gridTemplateColumns:
+              initial.id || copy ? undefined : 'repeat(3,minmax(0,1fr))',
+          }}
+        >
           {kinds.map((k) => (
             <button
               type="button"
@@ -372,6 +380,11 @@ function EntryForm({
               {k === 'receita' ? 'Receita' : 'Despesa'}
             </button>
           ))}
+          {!initial.id && !copy && (
+            <button type="button" onClick={commission}>
+              Comissão
+            </button>
+          )}
         </div>
         <div className="form-grid">
           <label className="wide">
@@ -780,6 +793,12 @@ function download(rows: Entry[], f: Ledger, year: string) {
 }
 export function Finance({ f, demo }: { f: Ledger; demo: boolean }) {
   const [tab, view] = useState('Visão mensal');
+  const [payment, open] = useState<PaymentRequest | null>(null);
+  function paymentForm(r: PaymentRequest) {
+    f.report('');
+    see(null);
+    open(r);
+  }
   const [year, setYear] = useState(today().slice(0, 4)),
     [month, setMonth] = useState(''),
     [kind, type] = useState(''),
@@ -1154,7 +1173,29 @@ export function Finance({ f, demo }: { f: Ledger; demo: boolean }) {
                                   >
                                     <Eye />
                                   </button>
-                                  {!t.commission_id && (
+                                  {t.commission_id || t.extra_budget_id ? (
+                                    <>
+                                      <button
+                                        title="Editar pagamento"
+                                        onClick={() =>
+                                          paymentForm({ entry: t })
+                                        }
+                                      >
+                                        <Pencil />
+                                      </button>
+                                      <button
+                                        title="Cancelar pagamento"
+                                        onClick={() =>
+                                          paymentForm({
+                                            entry: t,
+                                            cancel: true,
+                                          })
+                                        }
+                                      >
+                                        <X />
+                                      </button>
+                                    </>
+                                  ) : (
                                     <>
                                       <button
                                         title="Duplicar"
@@ -1184,20 +1225,39 @@ export function Finance({ f, demo }: { f: Ledger; demo: boolean }) {
           )}
         </>
       )}
-      {draft && (
-        <EntryForm
-          f={f}
-          initial={draft}
-          copy={copy}
+      {payment && (
+        <PaymentDialog
+          request={payment}
           close={() => {
-            if (!f.busy) {
-              edit(null);
-              f.report('');
-            }
+            open(null);
+            f.report('');
           }}
-          done={done}
+          done={(t) => {
+            open(null);
+            done(t);
+            notify(
+              payment.cancel ? 'Pagamento cancelado.' : 'Pagamento salvo.',
+            );
+          }}
         />
       )}
+      <div hidden={!!payment}>
+        {draft && (
+          <EntryForm
+            commission={() => paymentForm({})}
+            f={f}
+            initial={draft}
+            copy={copy}
+            close={() => {
+              if (!f.busy) {
+                edit(null);
+                f.report('');
+              }
+            }}
+            done={done}
+          />
+        )}
+      </div>
       {detail && (
         <Popup title="Detalhes da movimentação" close={() => see(null)}>
           <h2>{detail.description}</h2>
@@ -1208,8 +1268,19 @@ export function Finance({ f, demo }: { f: Ledger; demo: boolean }) {
           <p>
             {labelGroup(detail)} / {subName(f.subs, detail.subcategory_id)}
           </p>
-          {detail.commission_id ? (
-            <p>Comissão paga · {detail.method}</p>
+          {detail.commission_id || detail.extra_budget_id ? (
+            <>
+              <p>
+                {detail.bonus ? 'Bônus pago' : 'Comissão paga'} ·{' '}
+                {detail.method} · {detail.payment_note}
+              </p>
+              <button
+                className="primary-button"
+                onClick={() => paymentForm({ entry: detail })}
+              >
+                Editar pagamento
+              </button>
+            </>
           ) : (
             <button
               className="primary-button"

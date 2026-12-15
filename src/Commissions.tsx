@@ -1,3 +1,4 @@
+import type { Entry } from './ledger';
 import { ActionsBar, Lookup, Repeat } from './Records';
 import { useRegistry, again, matches } from './registry';
 import {
@@ -378,11 +379,304 @@ function Bars({ title, items }: { title: string; items: [string, number][] }) {
     </section>
   );
 }
+export type PaymentRequest = {
+  quote?: Quote;
+  entry?: Entry;
+  bonus?: boolean;
+  person?: string;
+  cancel?: boolean;
+};
+export function PaymentDialog({
+  request,
+  close,
+  done,
+}: {
+  request: PaymentRequest;
+  close: () => void;
+  done: (row: Entry) => void;
+}) {
+  const { f, budgets } = useContext(Referrals);
+  const { entry, cancel } = request;
+  const [id, setId] = useState(
+    entry?.commission_id || entry?.extra_budget_id || request.quote?.id || '',
+  );
+  const [bonus, setBonus] = useState(entry?.bonus ?? request.bonus ?? false);
+  const [partner, pick] = useState(
+    entry?.extra_partner_id || request.person || '',
+  );
+  const [value, setAmount] = useState<string | null>(
+    entry ? String(entry.amount) : null,
+  );
+  const [date, when] = useState(entry?.occurred_on || today());
+  const [method, via] = useState(entry?.method || 'Pix');
+  const [note, reason] = useState('');
+  const eligible = budgets.filter(
+    (q) => q.partner_id && q.received && q.status === 'aprovado',
+  );
+  const q = eligible.find((x) => x.id === id);
+  const recipient = partner || q?.partner_id;
+  const person = f.partners.find((x) => x.id === recipient);
+  const primary = recipient === q?.partner_id && !bonus;
+  const agreed = q && primary ? fee(q) : null;
+  const actual = value ?? (agreed === null ? '' : String(agreed));
+  const duplicate = f.entries.some(
+    (t) =>
+      t.id !== entry?.id &&
+      !t.bonus &&
+      (primary
+        ? t.commission_id === id
+        : t.extra_budget_id === id && t.extra_partner_id === recipient),
+  );
+  const title = cancel
+    ? 'Cancelar pagamento'
+    : entry
+      ? bonus
+        ? 'Editar bônus'
+        : 'Editar comissão'
+      : bonus
+        ? 'Novo bônus'
+        : 'Nova comissão';
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!q || !person || f.busy) return;
+    if ((entry || bonus) && !note.trim()) {
+      f.report('Informe o motivo.');
+      return;
+    }
+    if (!cancel && !bonus && duplicate) {
+      f.report('Comissão já registrada. Edite o pagamento ou selecione Bônus.');
+      return;
+    }
+    const label = bonus ? 'Bônus' : 'Comissão por indicação';
+    const row: Entry =
+      cancel && entry
+        ? {
+            ...entry,
+            cancelled_reason: note.trim(),
+            cancelled_at: new Date().toISOString(),
+          }
+        : {
+            id: entry?.id || '',
+            commission_id: primary ? id : null,
+            extra_budget_id: primary ? null : id,
+            extra_partner_id: primary ? null : person.id,
+            bonus,
+            method,
+            description: label + ' · ' + person.name + ' · #' + q.quote_number,
+            amount: Number(actual),
+            kind: 'despesa',
+            occurred_on: date,
+            settled: true,
+            category_id: entry?.category_id || null,
+            subcategory_id: entry?.subcategory_id || null,
+            payment_note: note.trim() || null,
+          };
+    const text = cancel
+      ? 'Cancelar o registro de ' + cash(Number(row.amount)) + '?'
+      : entry
+        ? 'Corrigir de ' +
+          cash(Number(entry.amount)) +
+          ' para ' +
+          cash(row.amount) +
+          '?'
+        : 'Registrar ' + label.toLowerCase() + ' de ' + cash(row.amount) + '?';
+    if (
+      !window.confirm(
+        person.name +
+          ' · #' +
+          q.quote_number +
+          '\n' +
+          text +
+          '\nEsta ação só altera o controle financeiro.',
+      )
+    )
+      return;
+    if (await f.write('entries', row)) done(row);
+  }
+  return (
+    <Dialog
+      title={title}
+      close={() => {
+        if (!f.busy) close();
+      }}
+    >
+      <form className="referrals" onSubmit={save}>
+        {entry ? (
+          <strong>
+            {entry.description} · {cash(Number(entry.amount))}
+          </strong>
+        ) : (
+          <>
+            <div className="person-toggle">
+              {['Comissão', 'Bônus'].map((x, i) => (
+                <button
+                  key={x}
+                  type="button"
+                  className={bonus === !!i ? 'active' : ''}
+                  onClick={() => {
+                    setBonus(!!i);
+                    setAmount(null);
+                    f.report('');
+                  }}
+                >
+                  {x}
+                </button>
+              ))}
+            </div>
+            <label>
+              Orçamento
+              <select
+                required
+                value={id}
+                onChange={(e) => {
+                  setId(e.target.value);
+                  pick('');
+                  setAmount(null);
+                  f.report('');
+                }}
+              >
+                <option value="">Selecione o orçamento</option>
+                {eligible.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    #{b.quote_number} · {b.clients?.[0]?.name} ·{' '}
+                    {cash(Number(b.total))}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <small>
+              Somente orçamentos aprovados com indicador e recebimento
+              confirmado na aba Comissões.
+            </small>
+            {q && (
+              <label>
+                Quem recebeu
+                <select
+                  required
+                  value={recipient || ''}
+                  onChange={(e) => {
+                    pick(e.target.value);
+                    setAmount(null);
+                    f.report('');
+                  }}
+                >
+                  {f.partners
+                    .filter((p) => p.active || p.id === q.partner_id)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                        {p.id === q.partner_id ? ' · Indicador principal' : ''}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+          </>
+        )}
+        {cancel ? (
+          <p>
+            O pagamento ficará no histórico e sairá do resultado financeiro.
+            Nenhum dinheiro será estornado.
+          </p>
+        ) : (
+          <>
+            {agreed !== null && (
+              <small>Valor acordado no orçamento · {cash(agreed)}</small>
+            )}
+            {duplicate && !bonus && (
+              <p role="alert">
+                Já existe uma comissão para esta pessoa. Edite o pagamento,
+                escolha outra pessoa ou selecione Bônus.
+              </p>
+            )}
+            <div className="form-grid">
+              <label>
+                Valor pago (R$)
+                <input
+                  required
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={actual}
+                  onChange={(e) => setAmount(e.target.value)}
+                />
+              </label>
+              <label>
+                Data do pagamento
+                <input
+                  type="date"
+                  required
+                  max={today()}
+                  value={date}
+                  onChange={(e) => when(e.target.value)}
+                />
+              </label>
+            </div>
+            <label>
+              Forma de pagamento
+              <select value={method} onChange={(e) => via(e.target.value)}>
+                {['Pix', 'Dinheiro', 'Transferência', 'Outro'].map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+            </label>
+            {method === 'Pix' && person?.pix && (
+              <small>Chave Pix · {person.pix}</small>
+            )}
+            <small>
+              Registre apenas valores já pagos. O sistema não faz
+              transferências.
+            </small>
+          </>
+        )}
+        {entry?.payment_note && (
+          <small>Registro anterior · {entry.payment_note}</small>
+        )}
+        <label>
+          {cancel
+            ? 'Motivo do cancelamento'
+            : entry
+              ? 'Motivo da correção'
+              : bonus
+                ? 'Motivo do bônus'
+                : 'Observação (opcional)'}
+          <input
+            required={!!entry || bonus}
+            value={note}
+            onChange={(e) => reason(e.target.value)}
+          />
+        </label>
+        {f.error && <p role="alert">{f.error}</p>}
+        <button
+          className="primary-button"
+          disabled={f.busy || !q || !person || (!bonus && duplicate)}
+        >
+          {cancel
+            ? 'Confirmar cancelamento'
+            : entry
+              ? 'Salvar alterações'
+              : 'Registrar pagamento'}
+        </button>
+        <button
+          type="button"
+          className="outline-button"
+          disabled={f.busy}
+          onClick={close}
+        >
+          Voltar
+        </button>
+      </form>
+    </Dialog>
+  );
+}
+
 export function Commissions() {
   const { f, budgets, confirm, demo } = useContext(Referrals);
-  const [chosen, choose] = useState<Quote | null>(null);
-  const [date, when] = useState(today()),
-    [method, via] = useState('Pix');
+  const [request, open] = useState<PaymentRequest | null>(null);
+  function show(r: PaymentRequest) {
+    f.report('');
+    open(r);
+  }
   const [year, filter] = useState(''),
     [who, pick] = useState('');
   const [message, notify] = useState('');
@@ -409,28 +703,46 @@ export function Commissions() {
         month: q.created_at.slice(0, 7),
       };
     });
-  const rows = all.filter(
-    (r) => r.month.startsWith(year) && (!who || r.q.partner_id === who),
+  const extras = f.entries.flatMap((payment) => {
+    if (!payment.extra_budget_id) return [];
+    const original = all.find((x) => x.q.id === payment.extra_budget_id);
+    if (!original) return [];
+    const person = f.partners.find((x) => x.id === payment.extra_partner_id);
+    return [
+      {
+        ...original,
+        person,
+        payment,
+        status: 'Paga',
+        amount: Number(payment.amount),
+      },
+    ];
+  });
+  const rows = [...all, ...extras].filter(
+    (r) => r.month.startsWith(year) && (!who || r.person?.id === who),
   );
   type Row = (typeof rows)[number];
   const sum = (list: Row[], status: string) =>
     list.filter((r) => r.status === status).reduce((a, r) => a + r.amount, 0);
   const sales = (list: Row[]) =>
     list
-      .filter((r) => r.q.status === 'aprovado')
+      .filter((r) => !r.payment?.extra_budget_id && r.q.status === 'aprovado')
       .reduce((a, r) => a + Number(r.q.total), 0);
   const stats = f.partners
     .map((p) => {
-      const list = rows.filter((r) => r.q.partner_id === p.id);
+      const payments = rows.filter((r) => r.person?.id === p.id);
+      const list = payments.filter((r) => !r.payment?.extra_budget_id);
       return {
         p,
         count: list.length,
-        won: list.filter((r) => r.q.status === 'aprovado').length,
-        paid: sum(list, 'Paga'),
+        won: list.filter(
+          (r) => !r.payment?.extra_budget_id && r.q.status === 'aprovado',
+        ).length,
+        paid: sum(payments, 'Paga'),
         sales: sales(list),
       };
     })
-    .filter((x) => x.count);
+    .filter((x) => x.count || x.paid);
   const rank = (field: 'paid' | 'sales'): [string, number][] =>
     [...stats]
       .sort((a, b) => b[field] - a[field])
@@ -442,7 +754,7 @@ export function Commissions() {
       ),
     ),
   ].sort();
-  const selected = rows.find((r) => r.q.id === chosen?.id);
+
   async function release(q: Quote) {
     if (
       !window.confirm(
@@ -494,8 +806,9 @@ export function Commissions() {
           </label>
         </div>
         <p>
-          Valores contratados consideram orçamentos aprovados. As comissões
-          pagas seguem a data de pagamento.
+          Cada obra aprovada conta uma vez no valor contratado. Os pagamentos
+          incluem bônus e comissões adicionais. O gráfico mensal usa a data do
+          pagamento.
         </p>
       </div>
       {message && <p role="status">{message}</p>}
@@ -523,25 +836,89 @@ export function Commissions() {
       ) : (
         <>
           <section className="fin-box">
-            <h2>Indicações por orçamento</h2>
+            <h2>Comissões e bônus por orçamento</h2>
             {rows.map(({ q, status, person, amount, payment }) => (
-              <div className="fin-head referral-row" key={q.id}>
+              <div className="fin-head referral-row" key={payment?.id || q.id}>
                 <div>
                   <b>
                     #{q.quote_number} · {q.clients?.[0]?.name}
                   </b>
                   <p>
-                    {person?.name} · {q.fixed ? 'Fixa' : q.rate + '%'} ·{' '}
-                    {cash(amount)}
+                    {person?.name} ·{' '}
+                    {payment?.bonus
+                      ? 'Bônus'
+                      : payment?.extra_partner_id
+                        ? 'Comissão adicional'
+                        : q.fixed
+                          ? 'Fixa'
+                          : q.rate + '%'}{' '}
+                    · {cash(amount)}
                   </p>
                 </div>
                 <strong>{status}</strong>
                 {payment && (
                   <small>
                     {payment.occurred_on.split('-').reverse().join('/')} ·{' '}
-                    {payment.method}
+                    {payment.method}{' '}
+                    {payment.payment_note && ' · ' + payment.payment_note}
                   </small>
                 )}
+                {payment && (
+                  <div className="fin-head">
+                    <button
+                      className="outline-button small"
+                      onClick={() => show({ entry: payment })}
+                    >
+                      Editar
+                    </button>
+                    <button
+                      className="outline-button small"
+                      onClick={() =>
+                        show({ quote: q, person: person?.id, bonus: true })
+                      }
+                    >
+                      + Bônus
+                    </button>
+                    <button
+                      className="outline-button small"
+                      onClick={() => show({ entry: payment, cancel: true })}
+                    >
+                      Cancelar pagamento
+                    </button>
+                  </div>
+                )}
+                {q.received && !payment?.extra_budget_id && (
+                  <button
+                    className="outline-button small"
+                    onClick={() => {
+                      const next = f.partners.find(
+                        (p) =>
+                          p.active &&
+                          p.id !== q.partner_id &&
+                          !f.entries.some(
+                            (t) =>
+                              t.extra_budget_id === q.id &&
+                              !t.bonus &&
+                              t.extra_partner_id === p.id,
+                          ),
+                      );
+                      if (!next) {
+                        window.alert(
+                          'Nenhum outro indicador disponível. Cadastre ou reative uma pessoa em Configurações → Indicadores e parceiros. Para quem já recebeu, use + Bônus.',
+                        );
+                        return;
+                      }
+                      show({ quote: q, person: next.id });
+                    }}
+                  >
+                    + Outra pessoa
+                  </button>
+                )}
+                {payment &&
+                  !payment.extra_budget_id &&
+                  Number(payment.amount) !== fee(q) && (
+                    <small>Acordado · {cash(fee(q))}</small>
+                  )}
                 {status === 'Aguardando recebimento' && (
                   <button
                     className="outline-button small"
@@ -554,9 +931,7 @@ export function Commissions() {
                   <button
                     className="primary-button"
                     onClick={() => {
-                      choose(q);
-                      when(today());
-                      via('Pix');
+                      show({ quote: q });
                       f.report('');
                     }}
                   >
@@ -598,96 +973,60 @@ export function Commissions() {
           </div>
           <section className="fin-box">
             <h2>Conversão de indicações</h2>
-            {stats.map((x) => (
-              <div className="fin-head referral-row" key={x.p.id}>
-                <b>{x.p.name}</b>
-                <span>
-                  {x.won} de {x.count} aprovados ·{' '}
-                  {Math.round((100 * x.won) / x.count)}%
-                </span>
-                <span>
-                  Contratado menos comissões pagas · {cash(x.sales - x.paid)}
-                </span>
-              </div>
-            ))}
+            {stats
+              .filter((x) => x.count)
+              .map((x) => (
+                <div className="fin-head referral-row" key={x.p.id}>
+                  <b>{x.p.name}</b>
+                  <span>
+                    {x.won} de {x.count} aprovados ·{' '}
+                    {Math.round((100 * x.won) / x.count)}%
+                  </span>
+                  <span>
+                    Contratado menos comissões pagas · {cash(x.sales - x.paid)}
+                  </span>
+                </div>
+              ))}
           </section>
         </>
       )}
-      {selected && (
-        <Dialog
-          title="Registrar pagamento de comissão"
+
+      <details className="fin-box">
+        <summary>Histórico de cancelamentos</summary>
+        {f.cancelled
+          .filter((t) => {
+            const q = budgets.find(
+              (b) => b.id === (t.commission_id || t.extra_budget_id),
+            );
+            return (
+              (!year || q?.created_at.startsWith(year)) &&
+              (!who || (t.extra_partner_id || q?.partner_id) === who)
+            );
+          })
+          .map((t) => (
+            <p key={t.id}>
+              {t.description} · {cash(Number(t.amount))} · Cancelado em{' '}
+              {new Date(t.cancelled_at!).toLocaleDateString('pt-BR')} ·{' '}
+              {t.cancelled_reason}
+            </p>
+          ))}
+      </details>
+      {request && (
+        <PaymentDialog
+          request={request}
           close={() => {
-            if (!f.busy) choose(null);
+            open(null);
+            f.report('');
           }}
-        >
-          <form
-            className="referrals"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (
-                await f.write('entries', {
-                  id: '',
-                  commission_id: selected.q.id,
-                  method,
-                  description:
-                    'Comissão por indicação · ' +
-                    selected.person?.name +
-                    ' · #' +
-                    selected.q.quote_number,
-                  amount: selected.amount,
-                  kind: 'despesa',
-                  occurred_on: date,
-                  settled: true,
-                  category_id: null,
-                  subcategory_id: null,
-                })
-              ) {
-                choose(null);
-                notify('Pagamento registrado em Despesas comerciais.');
-              }
-            }}
-          >
-            <strong>
-              {selected.person?.name} · #{selected.q.quote_number}
-            </strong>
-            <label>
-              Valor acordado (R$)
-              <input
-                readOnly
-                value={selected.amount.toFixed(2).replace('.', ',')}
-              />
-            </label>
-            <label>
-              Data do pagamento
-              <input
-                required
-                type="date"
-                max={today()}
-                value={date}
-                onChange={(e) => when(e.target.value)}
-              />
-            </label>
-            <label>
-              Forma de pagamento
-              <select value={method} onChange={(e) => via(e.target.value)}>
-                {['Pix', 'Dinheiro', 'Transferência', 'Outro'].map((m) => (
-                  <option key={m}>{m}</option>
-                ))}
-              </select>
-            </label>
-            {method === 'Pix' && selected.person?.pix && (
-              <p>Chave Pix · {selected.person.pix}</p>
-            )}
-            <small>
-              Registre apenas após pagar. Esta ação gera uma despesa única e não
-              faz transferência bancária.
-            </small>
-            {f.error && <p role="alert">{f.error}</p>}
-            <button disabled={f.busy} className="primary-button">
-              Registrar pagamento
-            </button>
-          </form>
-        </Dialog>
+          done={() => {
+            open(null);
+            notify(
+              request.cancel
+                ? 'Pagamento cancelado.'
+                : 'Pagamento salvo em Despesas comerciais.',
+            );
+          }}
+        />
       )}
     </div>
   );
