@@ -30,14 +30,19 @@ export async function readBatches<T extends { id: string }>(
 }
 
 const sizes = [10, 20, 50, 100];
-export function usePagination<T>(rows: T[], list: string, criteria: unknown[]) {
+export function usePagination<T>(
+  rows: T[],
+  list: string,
+  criteria: unknown[],
+  defaultSize = 20,
+) {
   const key = 'escadas.pageSize.' + list;
   const [size, resize] = useState(() => {
     try {
       const n = Number(localStorage.getItem(key));
-      return sizes.includes(n) ? n : 20;
+      return sizes.includes(n) ? n : defaultSize;
     } catch {
-      return 20;
+      return defaultSize;
     }
   });
   const filter = JSON.stringify(criteria);

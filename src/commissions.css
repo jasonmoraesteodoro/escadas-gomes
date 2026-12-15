@@ -42,3 +42,152 @@
 .fin .ag-tabs {
   flex-wrap: wrap;
 }
+
+.month-visits {
+  margin-top: 20px;
+  min-width: 0;
+}
+.month-visits h2 {
+  font-size: 17px;
+  margin: 0 0 16px;
+}
+.commission-filters {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+  align-items: end;
+}
+.commission-filters label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  min-width: 0;
+}
+.commission-filters :is(input, select, button),
+.ops-actions select {
+  width: 100%;
+  min-width: 0;
+  height: 41px;
+  padding: 0 10px;
+  font-size: 13px;
+  border: 1px solid #e4dfdb;
+  border-radius: 8px;
+  background: white;
+}
+.ops-search {
+  grid-column: span 2;
+}
+.ops-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ops-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 32px;
+  min-height: 34px;
+  border-radius: 7px;
+  background: #faf9f8;
+  color: #574e4c;
+  font-size: 12px;
+  padding: 6px;
+  white-space: nowrap;
+}
+.ops-actions button:hover {
+  background: #ece8e5;
+}
+.ops-actions button.ops-finish {
+  color: #116a49;
+  background: #e7f7ee;
+  padding: 7px 10px;
+}
+.ops-actions button.ops-delete {
+  color: #ac202c;
+}
+.ops-actions button.primary-button {
+  background: #ab202b;
+  color: white;
+  padding: 7px 10px;
+}
+.ops-actions svg {
+  width: 16px;
+  height: 16px;
+}
+.ops-table,
+.fin .ops-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 760px;
+}
+.ops-table :is(th, td),
+.fin .ops-table :is(th, td) {
+  text-align: left;
+  padding: 14px 10px;
+  white-space: normal;
+  font-size: 13px;
+  vertical-align: middle;
+  border-bottom: 1px solid #eeeae7;
+  overflow-wrap: anywhere;
+}
+.ops-table thead th,
+.fin .ops-table thead th {
+  background: #faf9f8;
+  font-size: 11px;
+  text-transform: uppercase;
+  color: #74696b;
+  letter-spacing: 0.035em;
+  white-space: nowrap;
+}
+.ops-table tbody tr:hover {
+  background: #fcfbfa;
+}
+.ops-table small {
+  display: block;
+  color: #766d69;
+  font-size: 12px;
+  margin-top: 5px;
+  line-height: 1.4;
+}
+.ops-table :is(th, td):last-child {
+  width: 1%;
+}
+.ops-status {
+  display: inline-block;
+  font-weight: 600;
+  font-size: 12px;
+  background: #f2f2f6;
+  color: #544e67;
+  padding: 5px 9px;
+  border-radius: 12px;
+  overflow-wrap: normal;
+}
+.ops-status.done {
+  color: #116a49;
+  background: #e7f7ee;
+}
+.ops-status.warn {
+  color: #975008;
+  background: #fff3db;
+}
+.commission-actions .fin-head {
+  display: contents;
+}
+@media (max-width: 1150px) {
+  .commission-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 700px) {
+  .commission-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fin .ops-table :is(th, td):first-child {
+    position: static;
+  }
+  .commission-filters button {
+    grid-column: 1/-1;
+  }
+}

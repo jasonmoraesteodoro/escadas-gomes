@@ -44,6 +44,7 @@ import {
   UserRound,
   Users,
   X,
+  Copy,
   Eye,
   Download,
   Check,
@@ -5263,7 +5264,7 @@ function useSchedule(
       site: siteOf(b.job_address ?? clients.find((c) => c.id === b.client_id)),
     });
   }
-  async function save(e: Visit) {
+  async function save(e: Visit, stay = false) {
     if (busy) return;
     if (e.first_day > e.last_day || startTime(e) >= endTime(e)) {
       report('Confira as datas e o horário final.');
@@ -5329,8 +5330,10 @@ function useSchedule(
       setEvents((old) => [...old.filter((x) => x.id !== saved.id), saved]);
       edit(null);
       inspect(null);
-      pick(saved.first_day);
-      filterBy(-1);
+      if (!stay) {
+        pick(saved.first_day);
+        filterBy(-1);
+      }
       tick(Date.now());
     } catch {
       report(
@@ -5482,6 +5485,144 @@ function DiaryHome({ s, go }: { s: Schedule; go: () => void }) {
         ))}
       </div>
     </>
+  );
+}
+function MonthVisits({
+  s,
+  rows,
+  month,
+}: {
+  s: Schedule;
+  rows: Visit[];
+  month: string;
+}) {
+  const pager = usePagination(rows, 'agenda', [month, s.filter], 10);
+  return (
+    <section className="surface-panel month-visits">
+      <h2>Agendamentos · {month}</h2>
+      {s.error && !s.draft && !s.selected && <p role="alert">{s.error}</p>}
+      {!rows.length ? (
+        <p>Nenhum compromisso neste mês com os filtros atuais.</p>
+      ) : (
+        <>
+          <div className="table-wrap" ref={pager.table}>
+            <table className="ops-table">
+              <thead>
+                <tr>
+                  <th>Data e horário</th>
+                  <th>Cliente ou compromisso</th>
+                  <th>Tipo</th>
+                  <th>Status</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pager.items.map((e) => {
+                  const quote = s.quote(e);
+                  return (
+                    <tr key={e.id}>
+                      <td>
+                        {visitDates(e)}
+                        <small>{visitTime(e)}</small>
+                      </td>
+                      <td>
+                        <strong>{s.name(e)}</strong>
+                        <small>
+                          {[
+                            quote && '#' + quoteCode(quote.quote_number),
+                            e.site?.neighborhood,
+                            e.site?.city,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </small>
+                      </td>
+                      <td style={{ color: hues[e.kind] }}>{kinds[e.kind]}</td>
+                      <td>
+                        <span
+                          className={
+                            'ops-status ' +
+                            (late(e, s.now)
+                              ? 'warn'
+                              : e.status === 3
+                                ? 'done'
+                                : '')
+                          }
+                        >
+                          {states[e.status]}
+                          {late(e, s.now) ? ' · Atrasado' : ''}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="ops-actions">
+                          <button
+                            title="Visualizar"
+                            aria-label="Visualizar"
+                            onClick={() => {
+                              s.report('');
+                              s.inspect(e);
+                            }}
+                          >
+                            <Eye />
+                          </button>
+                          <button
+                            title="Editar"
+                            aria-label="Editar"
+                            disabled={s.busy}
+                            onClick={() => s.open(e)}
+                          >
+                            <Pencil />
+                          </button>
+                          <button
+                            title="Duplicar"
+                            aria-label="Duplicar"
+                            disabled={s.busy}
+                            onClick={() =>
+                              s.open({
+                                ...e,
+                                id: '',
+                                status: 0,
+                                site: { ...e.site },
+                              })
+                            }
+                          >
+                            <Copy />
+                          </button>
+                          {activeVisit(e) && (
+                            <button
+                              className="ops-finish"
+                              disabled={s.busy}
+                              onClick={() =>
+                                void s.save({ ...e, status: 3 }, true)
+                              }
+                            >
+                              <Check /> Concluir
+                            </button>
+                          )}
+                          <button
+                            className="ops-delete"
+                            title="Excluir"
+                            aria-label="Excluir"
+                            disabled={s.busy}
+                            onClick={() => {
+                              s.report('');
+                              void s.remove(e);
+                            }}
+                          >
+                            <Trash2 />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {pager.footer}
+        </>
+      )}
+    </section>
   );
 }
 function Agenda({ s }: { s: Schedule }) {
@@ -5751,6 +5892,9 @@ function Agenda({ s }: { s: Schedule }) {
             </div>
           ))}
       </section>
+      {mode === 'Mês' && (
+        <MonthVisits s={s} rows={visible} month={String(title)} />
+      )}
     </>
   );
 }
