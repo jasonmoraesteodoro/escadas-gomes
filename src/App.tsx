@@ -1571,7 +1571,9 @@ function Dashboard({
           <div className="panel-heading">
             <div>
               <p className="eyebrow">Acompanhe de perto</p>
-              <h2>Orçamentos recentes</h2>
+              <h2>
+                Orçamentos recentes <small>({budgets.length})</small>
+              </h2>
             </div>
             <button
               className="text-button"
@@ -1657,7 +1659,12 @@ function SortHeader({
 }) {
   const active = sortCol === column;
   return (
-    <th className={active ? 'sort-active' : ''}>
+    <th
+      aria-sort={
+        active ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined
+      }
+      className={active ? 'sort-active' : ''}
+    >
       <button type="button" className="sort-btn" onClick={() => onSort(column)}>
         {label}
         {active ? (
@@ -5223,14 +5230,18 @@ function useSchedule(
     inspect(null);
     ask(null);
     if (!owner) return;
-    void supabase
-      .from('appointments')
-      .select('*')
-      .then(({ data, error }) => {
-        if (!alive) return;
-        fail(!!error);
-        if (data) setEvents(data as Visit[]);
-      });
+    void readBatches<Visit>((offset) =>
+      supabase
+        .from('appointments')
+        .select<string, Visit>('*', { count: 'exact' })
+        .order('first_day')
+        .order('id')
+        .range(offset, offset + 499),
+    ).then(({ data, error }) => {
+      if (!alive) return;
+      fail(!!error);
+      if (!error) setEvents(data);
+    });
     return () => {
       alive = false;
     };
@@ -5475,8 +5486,8 @@ function DiaryHome({ s, go }: { s: Schedule; go: () => void }) {
             <h3>
               {title} <small>{rows.length}</small>
             </h3>
-            <VisitList s={s} rows={rows.slice(0, 4)} compact />
-            {rows.length > 4 && (
+            <VisitList s={s} rows={rows.slice(0, 5)} compact />
+            {rows.length > 5 && (
               <button className="text-button" onClick={go}>
                 Ver agenda
               </button>
@@ -5487,32 +5498,82 @@ function DiaryHome({ s, go }: { s: Schedule; go: () => void }) {
     </>
   );
 }
-function MonthVisits({
+function PeriodVisits({
   s,
   rows,
-  month,
+  period,
 }: {
   s: Schedule;
   rows: Visit[];
-  month: string;
+  period: string;
 }) {
-  const pager = usePagination(rows, 'agenda', [month, s.filter], 10);
+  const { sortCol, sortDir, toggle } = useSort('date');
+  const value = (e: Visit) => {
+    switch (sortCol) {
+      case 'name':
+        return s.name(e);
+      case 'type':
+        return kinds[e.kind];
+      case 'status':
+        return states[e.status];
+      default:
+        return e.first_day + startTime(e);
+    }
+  };
+  const sorted = [...rows].sort(
+    (a, b) =>
+      value(a).localeCompare(value(b), 'pt-BR', {
+        numeric: true,
+        sensitivity: 'base',
+      }) * (sortDir === 'asc' ? 1 : -1),
+  );
+  const pager = usePagination(
+    sorted,
+    'agenda',
+    [period, s.filter, sortCol, sortDir],
+    10,
+  );
+
   return (
     <section className="surface-panel month-visits">
-      <h2>Agendamentos · {month}</h2>
+      <h2>Agendamentos · {period}</h2>
       {s.error && !s.draft && !s.selected && <p role="alert">{s.error}</p>}
       {!rows.length ? (
-        <p>Nenhum compromisso neste mês com os filtros atuais.</p>
+        <p>Nenhum compromisso neste período com os filtros atuais.</p>
       ) : (
         <>
           <div className="table-wrap" ref={pager.table}>
             <table className="ops-table">
               <thead>
                 <tr>
-                  <th>Data e horário</th>
-                  <th>Cliente ou compromisso</th>
-                  <th>Tipo</th>
-                  <th>Status</th>
+                  <SortHeader
+                    label="Data e horário"
+                    column="date"
+                    sortCol={sortCol}
+                    sortDir={sortDir}
+                    onSort={toggle}
+                  />
+                  <SortHeader
+                    label="Cliente ou compromisso"
+                    column="name"
+                    sortCol={sortCol}
+                    sortDir={sortDir}
+                    onSort={toggle}
+                  />
+                  <SortHeader
+                    label="Tipo"
+                    column="type"
+                    sortCol={sortCol}
+                    sortDir={sortDir}
+                    onSort={toggle}
+                  />
+                  <SortHeader
+                    label="Status"
+                    column="status"
+                    sortCol={sortCol}
+                    sortDir={sortDir}
+                    onSort={toggle}
+                  />
                   <th>Ações</th>
                 </tr>
               </thead>
@@ -5588,15 +5649,28 @@ function MonthVisits({
                           >
                             <Copy />
                           </button>
-                          {activeVisit(e) && (
+                          {e.status !== 5 && (
                             <button
-                              className="ops-finish"
+                              className={
+                                e.status === 3 ? 'ops-reopen' : 'ops-finish'
+                              }
+                              title={
+                                e.status === 3
+                                  ? 'Desconcluir e voltar a Agendado'
+                                  : 'Concluir'
+                              }
+                              aria-label={
+                                e.status === 3 ? 'Desconcluir' : 'Concluir'
+                              }
                               disabled={s.busy}
                               onClick={() =>
-                                void s.save({ ...e, status: 3 }, true)
+                                void s.save(
+                                  { ...e, status: e.status === 3 ? 0 : 3 },
+                                  true,
+                                )
                               }
                             >
-                              <Check /> Concluir
+                              {e.status === 3 ? <X /> : <Check />}
                             </button>
                           )}
                           <button
@@ -5892,14 +5966,206 @@ function Agenda({ s }: { s: Schedule }) {
             </div>
           ))}
       </section>
-      {mode === 'Mês' && (
-        <MonthVisits s={s} rows={visible} month={String(title)} />
-      )}
+      <PeriodVisits s={s} rows={visible} period={String(title)} />
     </>
   );
 }
 function duringMonth(a: string, b: string) {
   return a.slice(0, 7) === b.slice(0, 7);
+}
+function QuoteLookup({
+  choices,
+  clients,
+  linked,
+  disabled,
+  link,
+}: {
+  choices: Budget[];
+  clients: Client[];
+  linked?: Budget;
+  disabled: boolean;
+  link: (id: string) => void;
+}) {
+  const [query, search] = useState('');
+  const [open, toggle] = useState(false);
+  const [active, highlight] = useState(0);
+  const [limit, expand] = useState(20);
+  const people = useMemo(
+    () => new Map(clients.map((c) => [c.id, c])),
+    [clients],
+  );
+  const name = (b: Budget) =>
+    people.get(b.client_id || '')?.name || clientName(b);
+  const term = fold(query);
+  const digits = term.replace(/\D/g, '');
+  const numberOnly = /^#?\d+$/.test(term);
+  const results = choices.filter((b) => {
+    const c = people.get(b.client_id || '');
+    if (!term) return true;
+    if (term.startsWith('#'))
+      return numberOnly && Number(digits) === Number(b.quote_number);
+    return (
+      (numberOnly && quoteCode(b.quote_number).includes(term)) ||
+      (!!digits &&
+        !/[a-z]/.test(term) &&
+        c?.cpf_cnpj?.replace(/\D/g, '').includes(digits)) ||
+      fold(name(b)).includes(term)
+    );
+  });
+  if (numberOnly)
+    results.sort(
+      (a, b) =>
+        Number(Number(b.quote_number) === Number(digits)) -
+        Number(Number(a.quote_number) === Number(digits)),
+    );
+  const visible = results.slice(0, Math.max(limit, active + 1));
+  function reset() {
+    search('');
+    highlight(0);
+    expand(20);
+    toggle(false);
+  }
+  function select(id: string) {
+    link(id);
+    reset();
+  }
+  useEffect(() => {
+    if (open)
+      document
+        .getElementById('visit-quote-' + active)
+        ?.scrollIntoView({ block: 'nearest' });
+  }, [active, open]);
+  return (
+    <div
+      className="visit-lookup"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) reset();
+      }}
+    >
+      <label htmlFor="visit-quote">Orçamento vinculado (opcional)</label>
+      <div className="quote-search">
+        <Search size={17} />
+        <input
+          id="visit-quote"
+          disabled={disabled}
+          role="combobox"
+          aria-expanded={open}
+          aria-controls="visit-options"
+          aria-autocomplete="list"
+          aria-activedescendant={
+            open && visible[active] ? 'visit-quote-' + active : undefined
+          }
+          autoComplete="off"
+          placeholder="Nº do orçamento, nome ou CPF/CNPJ"
+          value={
+            linked && !open
+              ? '#' +
+                quoteCode(linked.quote_number) +
+                ' · ' +
+                name(linked) +
+                ' · ' +
+                linked.status
+              : query
+          }
+          onFocus={() => toggle(true)}
+          onClick={() => toggle(true)}
+          onChange={(e) => {
+            search(e.target.value);
+            highlight(0);
+            expand(20);
+            toggle(true);
+            document.getElementById('visit-options')?.scrollTo(0, 0);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && open) {
+              e.preventDefault();
+              e.stopPropagation();
+              reset();
+            }
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              toggle(true);
+              highlight(
+                Math.max(
+                  0,
+                  Math.min(
+                    results.length - 1,
+                    active + (e.key === 'ArrowDown' ? 1 : -1),
+                  ),
+                ),
+              );
+            }
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              if (open && visible[active]) select(visible[active].id);
+              else toggle(true);
+            }
+          }}
+        />
+        {linked && (
+          <button
+            type="button"
+            disabled={disabled}
+            title="Remover vínculo"
+            aria-label="Remover vínculo"
+            onClick={() => select('')}
+          >
+            <X size={16} />
+          </button>
+        )}
+      </div>
+      {open && (
+        <div
+          id="visit-options"
+          className="quote-results"
+          role="listbox"
+          aria-label="Orçamentos encontrados"
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            if (
+              visible.length < results.length &&
+              el.scrollTop + el.clientHeight >= el.scrollHeight - 75
+            )
+              expand(visible.length + 20);
+          }}
+        >
+          {visible.map((b, i) => (
+            <button
+              type="button"
+              key={b.id}
+              id={'visit-quote-' + i}
+              role="option"
+              tabIndex={-1}
+              aria-selected={active === i}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => select(b.id)}
+            >
+              <span>
+                <strong>
+                  #{quoteCode(b.quote_number)} · {name(b)}
+                </strong>
+                <small>
+                  {b.status} · {displayDay(dayBR(b.created_at))} ·{' '}
+                  {money(b.total)}
+                </small>
+              </span>
+            </button>
+          ))}
+          {!results.length && (
+            <p role="status">
+              Nenhum orçamento encontrado. Confira a busca e o cliente
+              selecionado.
+            </p>
+          )}
+          {visible.length < results.length && (
+            <p>
+              Exibindo {visible.length} de {results.length}. Role para ver mais.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 function VisitForm({ s, initial }: { s: Schedule; initial: Visit }) {
   const [e, set] = useState(initial);
@@ -5936,6 +6202,10 @@ function VisitForm({ s, initial }: { s: Schedule; initial: Visit }) {
   const linked = s.quote(e);
   const customer = s.client(e);
   function link(id: string) {
+    if (!id) {
+      patch({ budget_id: null });
+      return;
+    }
     const b = s.budgets.find((x) => x.id === id);
     const cid = b?.client_id ?? e.client_id;
     patch({ budget_id: b?.id ?? null, client_id: cid });
@@ -6036,21 +6306,14 @@ function VisitForm({ s, initial }: { s: Schedule; initial: Visit }) {
                 }
               }}
             />
-            <label>
-              Orçamento vinculado (opcional)
-              <select
-                value={e.budget_id || ''}
-                disabled={loading}
-                onChange={(ev) => link(ev.target.value)}
-              >
-                <option value="">Sem vínculo</option>
-                {choices.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    #{quoteCode(b.quote_number)} · {clientName(b)} · {b.status}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <QuoteLookup
+              key={e.client_id || 'all'}
+              choices={choices}
+              clients={s.clients}
+              linked={linked}
+              disabled={loading || s.busy}
+              link={link}
+            />
             {linked && (
               <p className="form-hint">
                 {stairName(linked)} · {sizeLabel(linked)} ·{' '}

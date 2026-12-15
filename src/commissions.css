@@ -191,3 +191,24 @@
     grid-column: 1/-1;
   }
 }
+
+.month-visits .ops-actions button.ops-finish {
+  padding: 6px;
+}
+.month-visits .ops-actions button.ops-reopen {
+  background: #fff2da;
+  color: #965111;
+}
+.month-visits .ops-actions button.ops-reopen:hover {
+  background: #ffe4af;
+}
+.month-visits .ops-actions button.ops-finish:hover {
+  background: #cbf3dd;
+}
+.visit-lookup {
+  min-width: 0;
+}
+.visit-lookup .quote-results {
+  height: auto;
+  max-height: 230px;
+}
