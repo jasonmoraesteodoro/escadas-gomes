@@ -1,3 +1,4 @@
+import { readBatches, usePagination } from './Pagination';
 import { ActionsBar, Lookup, Repeat } from './Records';
 import { useRegistry, again, copyName, matches } from './registry';
 import { Registry, useRecords } from './registry';
@@ -17,7 +18,9 @@ import { Finance, Groups } from './Finance';
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays,
-  ArrowUpDown, ArrowDownAZ, ArrowDownZA,
+  ArrowUpDown,
+  ArrowDownAZ,
+  ArrowDownZA,
   ArrowDown,
   ArrowUp,
   BarChart3,
@@ -56,6 +59,7 @@ type Modal = 'client' | 'budget' | 'catalog' | 'budgetDetail' | null;
 type CatalogKind = 'stair_types' | 'stair_sizes' | 'materials';
 type Sex = 'masculino' | 'feminino' | 'outro' | '';
 type Client = {
+  created_at?: string;
   id: string;
   name: string;
   person_type: 'fisica' | 'juridica';
@@ -482,20 +486,30 @@ function App() {
         sizeResult,
         materialResult,
       ] = await Promise.all([
-        supabase
-          .from('clients')
-          .select(
-            'id,name,person_type,cpf_cnpj,city,rg,sex,phone,street,number,neighborhood,state,postal_code,birth_date',
-          )
-          .order('name'),
-        supabase
-          .from(development ? 'quote_list' : 'budgets')
-          .select<string, Budget>(
-            development
-              ? '*'
-              : 'id,quote_number,total,status,created_at,partner_id,rate,fixed,received,validity_days,same_address,job_address,client_id,stair_type_id,stair_size_id,clients(name),stair_types(name),stair_sizes(label),budget_items(material_id,material_name,quantity,unit_price,default_quantity,material_unit,material_description)',
-          )
-          .order('created_at', { ascending: false }),
+        readBatches<Client>((offset) =>
+          supabase
+            .from('clients')
+            .select<string, Client>(
+              'id,created_at,name,person_type,cpf_cnpj,city,rg,sex,phone,street,number,neighborhood,state,postal_code,birth_date',
+              { count: 'exact' },
+            )
+            .order('name')
+            .order('id')
+            .range(offset, offset + 499),
+        ),
+        readBatches<Budget>((offset) =>
+          supabase
+            .from(development ? 'quote_list' : 'budgets')
+            .select<string, Budget>(
+              development
+                ? '*'
+                : 'id,quote_number,total,status,created_at,partner_id,rate,fixed,received,validity_days,same_address,job_address,client_id,stair_type_id,stair_size_id,clients(name),stair_types(name),stair_sizes(label),budget_items(material_id,material_name,quantity,unit_price,default_quantity,material_unit,material_description)',
+              { count: 'exact' },
+            )
+            .order('created_at', { ascending: false })
+            .order('id')
+            .range(offset, offset + 499),
+        ),
         supabase.from('stair_types').select('id,name').order('name'),
         supabase.from('stair_sizes').select('id,label,meters').order('meters'),
         supabase
@@ -633,6 +647,7 @@ function App() {
   // --- Demo-mode CRUD helpers ---
   const demoSaveClient = (data: Record<string, string>) => {
     const newClient: Client = {
+      created_at: new Date().toISOString(),
       id: uid(),
       name: data.name,
       person_type: (data.person_type as 'fisica' | 'juridica') ?? 'fisica',
@@ -1798,6 +1813,8 @@ function ClientsPage({
       );
     else if (sortCol === 'city')
       cmp = (a.city ?? '').localeCompare(b.city ?? '', 'pt-BR');
+    else if (sortCol === 'created_at')
+      cmp = (a.created_at || '').localeCompare(b.created_at || '');
     else if (sortCol === 'age') {
       const ageA = calcAge(a.birth_date) ?? -1;
       const ageB = calcAge(b.birth_date) ?? -1;
@@ -1805,6 +1822,17 @@ function ClientsPage({
     }
     return sortDir === 'asc' ? cmp : -cmp;
   });
+  const pager = usePagination(sorted, 'clientes', [
+    search,
+    typeFilter,
+    sexFilter,
+    ufFilter,
+    cityFilter,
+    neighborhoodFilter,
+    relationship,
+    sortCol,
+    sortDir,
+  ]);
   const formatDoc = (client: Client) => {
     if (client.person_type === 'fisica')
       return [client.rg, client.cpf_cnpj].filter(Boolean).join(' · ') || '—';
@@ -1968,7 +1996,7 @@ function ClientsPage({
             ))}
           </select>
         </FilterBar>
-        <div className="table-wrap">
+        <div className="table-wrap" ref={pager.table}>
           <table>
             <thead>
               <tr>
@@ -2007,11 +2035,18 @@ function ClientsPage({
                   sortDir={sortDir}
                   onSort={toggle}
                 />
+                <SortHeader
+                  label="Data de cadastro"
+                  column="created_at"
+                  sortCol={sortCol}
+                  sortDir={sortDir}
+                  onSort={toggle}
+                />
                 <th>Ações</th>
               </tr>
             </thead>
             <tbody>
-              {sorted.map((client) => {
+              {pager.items.map((client) => {
                 const wa = whatsappUrl(client.phone);
                 const age = calcAge(client.birth_date);
                 return (
@@ -2048,6 +2083,11 @@ function ClientsPage({
                       {client.city || '—'}
                       {client.state ? ' · ' + client.state : ''}
                       {client.neighborhood ? ` · ${client.neighborhood}` : ''}
+                    </td>
+                    <td className="muted-cell">
+                      {client.created_at
+                        ? displayDay(dayBR(client.created_at))
+                        : '—'}
                     </td>
                     <td>
                       <div className="row-actions">
@@ -2131,6 +2171,7 @@ function ClientsPage({
             />
           )}
         </div>
+        {pager.footer}
       </div>
     </>
   );
@@ -2271,6 +2312,14 @@ function BudgetsPage({
     else if (sortCol === 'status') cmp = a.status.localeCompare(b.status);
     return sortDir === 'asc' ? cmp : -cmp;
   });
+  const pager = usePagination(sorted, 'orçamentos', [
+    search,
+    typeFilter,
+    statusFilter,
+    sizeFilter,
+    sortCol,
+    sortDir,
+  ]);
   return (
     <>
       <PageIntro
@@ -2324,7 +2373,7 @@ function BudgetsPage({
             ))}
           </select>
         </FilterBar>
-        <div className="table-wrap">
+        <div className="table-wrap" ref={pager.table}>
           <table className="budget-table-grid">
             <thead>
               <tr>
@@ -2381,7 +2430,7 @@ function BudgetsPage({
               </tr>
             </thead>
             <tbody>
-              {sorted.map((budget) => (
+              {pager.items.map((budget) => (
                 <tr key={budget.id}>
                   <td>
                     <strong className="quote-cell">
@@ -2472,6 +2521,7 @@ function BudgetsPage({
             />
           )}
         </div>
+        {pager.footer}
       </div>
     </>
   );
@@ -2704,19 +2754,35 @@ function useKits(demo: boolean, owner?: string): KitStore {
   return { groups, issue, save, remove };
 }
 
-const materialNames = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
+const materialNames = new Intl.Collator('pt-BR', {
+  numeric: true,
+  sensitivity: 'base',
+});
 
-function KitContents({ items, materials }: { items: Kit['items']; materials: CatalogItem[] }) {
+function KitContents({
+  items,
+  materials,
+}: {
+  items: Kit['items'];
+  materials: CatalogItem[];
+}) {
   const [order, setOrder] = useState(0);
   const Icon = [ArrowUpDown, ArrowDownAZ, ArrowDownZA][order];
-  const action = ['Ordenar materiais de A a Z', 'Ordenar materiais de Z a A', 'Restaurar ordem original'][order];
+  const action = [
+    'Ordenar materiais de A a Z',
+    'Ordenar materiais de Z a A',
+    'Restaurar ordem original',
+  ][order];
   const rows = items.map((item) => ({
     ...item,
     material: materials.find((m) => m.id === item.material_id),
   }));
   if (order) {
-    rows.sort((a, b) => (order === 1 ? 1 : -1) *
-      materialNames.compare(a.material?.name ?? '', b.material?.name ?? ''));
+    rows.sort(
+      (a, b) =>
+        (order === 1 ? 1 : -1) *
+        materialNames.compare(a.material?.name ?? '', b.material?.name ?? ''),
+    );
   }
   return (
     <details>
@@ -4049,7 +4115,8 @@ function BudgetCustomer({
       );
     });
   }, [query, clients, inactive]);
-  const visible = options.slice(0, 50);
+  const [limit, expand] = useState(20);
+  const visible = options.slice(0, Math.max(limit, active + 1));
   useEffect(() => {
     if (open)
       document
@@ -4122,6 +4189,7 @@ function BudgetCustomer({
               onClick={() => toggle(true)}
               onChange={(e) => {
                 search(e.target.value);
+                expand(20);
                 highlight(0);
                 toggle(true);
                 e.currentTarget.parentElement?.nextElementSibling?.scrollTo(
@@ -4141,7 +4209,7 @@ function BudgetCustomer({
                     Math.max(
                       0,
                       Math.min(
-                        visible.length - 1,
+                        options.length - 1,
                         active + (e.key === 'ArrowDown' ? 1 : -1),
                       ),
                     ),
@@ -4175,6 +4243,14 @@ function BudgetCustomer({
               role="listbox"
               aria-label="Clientes encontrados"
               className="quote-results"
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                if (
+                  visible.length < options.length &&
+                  el.scrollTop + el.clientHeight >= el.scrollHeight - 75
+                )
+                  expand(visible.length + 20);
+              }}
             >
               {visible.map((c, i) => (
                 <button
@@ -4203,8 +4279,11 @@ function BudgetCustomer({
                   Nenhum cliente encontrado. Confira o nome ou tente o telefone.
                 </p>
               )}
-              {options.length > 50 && (
-                <p>Exibindo 50 de {options.length}. Refine a pesquisa.</p>
+              {options.length > visible.length && (
+                <p>
+                  Exibindo {visible.length} de {options.length}. Role para ver
+                  mais.
+                </p>
               )}
             </div>
           )}

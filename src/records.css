@@ -116,3 +116,10 @@ summary .kit-sort {
   cursor: pointer;
 }
 summary .kit-sort:hover, summary .kit-sort:focus-visible { background: #fff1f2; }
+
+.list-pager, .list-pager div, .list-pager label { display:flex; align-items:center; flex-wrap:wrap; gap:6px }
+.list-pager { padding-top:16px; gap:12px; color:var(--muted); font-size:13px; justify-content:space-between }
+.list-pager button,.list-pager select {width:auto; min-width:32px; min-height:34px; padding:6px 9px; border:1px solid var(--line); background:white; border-radius:7px; color:inherit}
+.list-pager button:disabled {opacity:.5;cursor:default}
+.list-pager button:hover:not(:disabled), .list-pager button[aria-current] {background:#a51c26; color:white;border-color:#a51c26}
+.table-wrap {scroll-margin-top:90px}
